@@ -1,6 +1,8 @@
 name: Verify updater signing key pair
 
 on:
+  push:
+    branches: ['arena/77e3da1f-swiftload']
   workflow_dispatch:
 
 permissions:
