@@ -24,4 +24,14 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - run: npm ci
       - run: npm run build
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Run Rust tests
+        shell: bash
+        run: |
+          set +e
+          cargo test --manifest-path src-tauri/Cargo.toml > cargo-test.log 2>&1
+          result=$?
+          cat cargo-test.log >> "$GITHUB_STEP_SUMMARY"
+          if [ "$result" -ne 0 ]; then
+            tail -n 40 cargo-test.log | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit "$result"
