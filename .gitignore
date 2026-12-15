@@ -1,4 +1,5 @@
 node_modules/
+.secrets/
 dist/
 *.tsbuildinfo
 src-tauri/target/
@@ -9,3 +10,5 @@ src-tauri/gen/
 *.log
 .DS_Store
 Thumbs.db
+
+SwiftLoad-TAURI_SIGNING_PRIVATE_KEY.txt
