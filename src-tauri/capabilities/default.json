@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default capabilities for SwiftLoad",
   "windows": ["main"],
-  "permissions": ["core:default", "updater:default", "process:allow-relaunch"]
+  "permissions": ["core:default", "updater:default", "process:allow-restart"]
 }
