@@ -3,6 +3,13 @@ name: Verify Windows and Linux installers
 on:
   push:
     branches: ['arena/77e3da1f-swiftload']
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
 
 permissions:
   contents: read

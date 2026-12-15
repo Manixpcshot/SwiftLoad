@@ -28,7 +28,7 @@ jobs:
             runner: ubuntu-22.04
             args: --bundles deb,appimage
           - platform: macOS
-            runner: macos-latest
+            runner: macos-15-intel
             args: --bundles dmg
     runs-on: ${{ matrix.runner }}
     steps:
