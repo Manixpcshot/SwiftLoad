@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SwiftLoad",
+  "version": "0.1.0",
+  "identifier": "ca.swiftload.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "SwiftLoad", "width": 960, "height": 760, "minWidth": 360, "minHeight": 600 }],
+    "security": { "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost https: http://localhost:1420 ws://localhost:1420" }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis", "deb", "appimage", "dmg"],
+    "category": "Utility",
+    "shortDescription": "A simple download manager",
+    "longDescription": "SwiftLoad downloads files from direct HTTP and HTTPS links with progress and cancellation.",
+    "icon": ["icons/icon.png"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "CONFIGURE_EXISTING_TAURI_UPDATER_PUBLIC_KEY",
+      "endpoints": ["https://github.com/Manixpcshot/SwiftLoad/releases/latest/download/latest.json"]
+    }
+  }
+}
