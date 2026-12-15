@@ -3,25 +3,13 @@ name: Build installers (verification only)
 on:
   push:
     branches: ['arena/77e3da1f-swiftload']
-  workflow_dispatch:
-    inputs:
-      platform:
-        description: Installer platform to build
-        type: choice
-        required: true
-        default: All
-        options:
-          - All
-          - Windows
-          - Linux
-          - macOS
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: ${{ (github.event_name == 'push' && matrix.platform == 'macOS') || inputs.platform == 'All' || inputs.platform == matrix.platform }}
+    if: ${{ matrix.platform == 'macOS' }}
     name: ${{ matrix.platform }} installers
     strategy:
       fail-fast: false
