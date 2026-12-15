@@ -37,6 +37,7 @@ jobs:
           result=$?
           cat cargo-test.log >> "$GITHUB_STEP_SUMMARY"
           if [ "$result" -ne 0 ]; then
-            grep -E -C 2 'error(:|\[)|failed to run|could not compile|Caused by:|signal:|No space left|Killed|panicked' cargo-test.log | tail -n 50 | while IFS= read -r line; do echo "::error::$line"; done
+            diag=$(tail -n 80 cargo-test.log | tr '\n' ' ' | cut -c1-8000)
+            echo "::error::$diag"
           fi
           exit "$result"
