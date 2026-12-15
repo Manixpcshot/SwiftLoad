@@ -36,8 +36,7 @@ export default function App() {
     }).then(fn => { unlisten = fn; });
     const windowApi = getWindowApi();
     if (windowApi) windowApi.isMaximized().then(setMaximized).catch(() => undefined);
-    const unresize = windowApi ? windowApi.onResized(() => windowApi.isMaximized().then(setMaximized).catch(() => undefined)) : Promise.resolve(() => undefined);
-    return () => { unlisten?.(); void unresize.then(fn => fn()); };
+    return () => unlisten?.();
   }, []);
 
   // A single active transfer keeps the queue predictable; paused work keeps its partial file and can resume.
@@ -106,7 +105,7 @@ export default function App() {
     const windowApi = getWindowApi();
     if (!windowApi) return;
     if (action === 'minimize') await windowApi.minimize();
-    else if (action === 'toggleMaximize') await windowApi.toggleMaximize();
+    else if (action === 'toggleMaximize') { await windowApi.toggleMaximize(); setMaximized(await windowApi.isMaximized()); }
     else await windowApi.close();
   }
 
