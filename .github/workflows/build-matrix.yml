@@ -60,6 +60,22 @@ jobs:
             echo "::error::$diag"
           fi
           exit "$result"
+      - name: Verify expected installer files exist
+        shell: bash
+        run: |
+          bundle_dir="src-tauri/target/release/bundle"
+          case "${{ matrix.platform }}" in
+            Windows) patterns=('*.exe') ;;
+            Linux) patterns=('*.deb' '*.AppImage') ;;
+            macOS) patterns=('*.dmg') ;;
+          esac
+          for pattern in "${patterns[@]}"; do
+            if ! find "$bundle_dir" -type f -iname "$pattern" -print -quit | grep -q .; then
+              echo "Expected $pattern installer was not produced under $bundle_dir" >&2
+              exit 1
+            fi
+          done
+          find "$bundle_dir" -type f -print | sort | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload built installers
         uses: actions/upload-artifact@v4
         with:
