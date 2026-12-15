@@ -1,0 +1,61 @@
+name: Build installers (verification only)
+
+on:
+  push:
+    branches: ['arena/77e3da1f-swiftload']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS DMG installer
+    runs-on: macos-15-intel
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - name: Use a disposable updater key for config validation
+        shell: bash
+        run: |
+          npm run tauri -- signer generate --ci -w "$RUNNER_TEMP/swiftload-verification.key"
+          node -e 'const fs=require("fs"); const p="src-tauri/tauri.conf.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); c.plugins.updater.pubkey=fs.readFileSync(process.env.RUNNER_TEMP+"/swiftload-verification.key.pub","utf8").trim(); c.bundle.createUpdaterArtifacts=false; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n")'
+      - name: Build frontend
+        run: npm run build
+      - name: Build platform installers (without updater signing)
+        shell: bash
+        run: |
+          set +e
+          npm run tauri -- build --bundles dmg > tauri-build.log 2>&1
+          result=$?
+          cat tauri-build.log >> "$GITHUB_STEP_SUMMARY"
+          if [ "$result" -ne 0 ]; then
+            diag=$(tail -n 80 tauri-build.log | tr '\n' ' ' | cut -c1-8000)
+            echo "::error::$diag"
+          fi
+          exit "$result"
+      - name: Verify expected installer files exist
+        shell: bash
+        run: |
+          bundle_dir="src-tauri/target/release/bundle"
+          patterns=('*.dmg')
+          for pattern in "${patterns[@]}"; do
+            if ! find "$bundle_dir" -type f -iname "$pattern" -print -quit | grep -q .; then
+              echo "Expected $pattern installer was not produced under $bundle_dir" >&2
+              exit 1
+            fi
+          done
+          find "$bundle_dir" -type f -print | sort | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload built installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftload-macOS-installers
+          path: src-tauri/target/release/bundle/**/*.dmg
+          if-no-files-found: error

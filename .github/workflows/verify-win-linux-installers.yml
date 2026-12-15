@@ -1,0 +1,90 @@
+name: Verify Windows and Linux installers
+
+on:
+  push:
+    branches: ['arena/77e3da1f-swiftload']
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} installer checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-latest
+            bundles: nsis
+          - platform: Linux
+            runner: ubuntu-22.04
+            bundles: deb,appimage
+    runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux dependencies
+        if: matrix.platform == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - name: Configure disposable key for package-only build
+        shell: bash
+        run: |
+          npm run tauri -- signer generate --ci -w "$RUNNER_TEMP/swiftload-package-test.key"
+          node -e 'const fs=require("fs"); const p="src-tauri/tauri.conf.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); c.plugins.updater.pubkey=fs.readFileSync(process.env.RUNNER_TEMP+"/swiftload-package-test.key.pub","utf8").trim(); c.bundle.createUpdaterArtifacts=false; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n")'
+      - run: npm run build
+      - name: Build requested installer(s)
+        shell: bash
+        run: npm run tauri -- build --bundles "${{ matrix.bundles }}"
+      - name: Verify NSIS installer is a non-empty Windows executable
+        if: matrix.platform == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File | Select-Object -First 1
+          if (-not $exe -or $exe.Length -lt 1024) { throw 'Missing or implausibly small NSIS .exe installer' }
+          $stream = [System.IO.File]::OpenRead($exe.FullName)
+          try { $a = $stream.ReadByte(); $b = $stream.ReadByte() } finally { $stream.Dispose() }
+          if ($a -ne 0x4D -or $b -ne 0x5A) { throw 'Installer does not have a valid PE MZ header' }
+          Get-FileHash $exe.FullName -Algorithm SHA256 | Format-List
+      - name: Validate DEB metadata and extract AppImage filesystem
+        if: matrix.platform == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb=$(find src-tauri/target/release/bundle/deb -type f -name '*.deb' -print -quit)
+          appimage=$(find src-tauri/target/release/bundle/appimage -type f -iname '*.AppImage' -print -quit)
+          test -n "$deb" && test -n "$appimage"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" >/dev/null
+          file "$appimage"
+          chmod +x "$appimage"
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+          find squashfs-root -maxdepth 3 -type f | head -30
+      - name: Upload verified installers (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftload-${{ matrix.platform }}-verified-installers
+          path: |
+            src-tauri/target/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/**/*.deb
+            src-tauri/target/release/bundle/**/*.AppImage
+          if-no-files-found: error
