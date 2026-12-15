@@ -34,13 +34,18 @@ jobs:
             echo '::error::Missing TAURI_UPDATER_PUBLIC_KEY Actions variable; signing test cannot run.'
             exit 1
           fi
-      - name: Sign with the existing updater key and verify against the configured public key
+      - name: Sign test payload with the configured private key
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y minisign
           payload="$RUNNER_TEMP/swiftload-updater-check.bin"
           printf 'SwiftLoad updater signing verification; no release or key changes.\n' > "$payload"
-          printf '%s\n' "$TAURI_UPDATER_PUBLIC_KEY" > "$RUNNER_TEMP/swiftload-updater-check.pub"
           npm run tauri -- signer sign "$payload" --app-version 0.1.1
+          test -s "$payload.sig"
+      - name: Verify test signature with the configured public key
+        shell: bash
+        run: |
+          payload="$RUNNER_TEMP/swiftload-updater-check.bin"
+          printf '%s\n' "$TAURI_UPDATER_PUBLIC_KEY" > "$RUNNER_TEMP/swiftload-updater-check.pub"
           minisign -V -m "$payload" -x "$payload.sig" -p "$RUNNER_TEMP/swiftload-updater-check.pub"
