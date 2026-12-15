@@ -41,12 +41,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - run: npm ci
+      - name: Use a disposable updater key for config validation
+        shell: bash
+        run: |
+          npm run tauri -- signer generate --ci -w "$RUNNER_TEMP/swiftload-verification.key"
+          node -e 'const fs=require("fs"); const p="src-tauri/tauri.conf.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); c.plugins.updater.pubkey=fs.readFileSync(process.env.RUNNER_TEMP+"/swiftload-verification.key.pub","utf8").trim(); c.bundle.createUpdaterArtifacts=false; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n")'
       - name: Build frontend
         run: npm run build
       - name: Build platform installers (without updater signing)
         shell: bash
         run: |
-          node -e 'const fs=require("fs"); const p="src-tauri/tauri.conf.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); c.bundle.createUpdaterArtifacts=false; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n")'
           set +e
           npm run tauri -- build --bundles "${{ matrix.bundles }}" > tauri-build.log 2>&1
           result=$?
