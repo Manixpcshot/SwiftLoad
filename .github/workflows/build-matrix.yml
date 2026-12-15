@@ -1,15 +1,25 @@
 name: Build installers (verification only)
 
 on:
-  push:
-    branches: ['**']
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Installer platform to build
+        type: choice
+        required: true
+        default: All
+        options:
+          - All
+          - Windows
+          - Linux
+          - macOS
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: ${{ inputs.platform == 'All' || inputs.platform == matrix.platform }}
     name: ${{ matrix.platform }} installers
     strategy:
       fail-fast: false

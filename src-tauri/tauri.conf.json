@@ -25,7 +25,8 @@
   "plugins": {
     "updater": {
       "pubkey": "CONFIGURE_EXISTING_TAURI_UPDATER_PUBLIC_KEY",
-      "endpoints": ["https://github.com/Manixpcshot/SwiftLoad/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/Manixpcshot/SwiftLoad/releases/latest/download/latest.json"],
+      "requireSignedVersion": true
     }
   }
 }
