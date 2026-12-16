@@ -8,7 +8,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
 
 type Status = 'queued' | 'downloading' | 'paused' | 'complete' | 'cancelled' | 'error';
-type Download = { id: string; url: string; filename: string; received: number; total: number | null; speed: number; status: Status; resumePending?: boolean; error?: string };
+type Download = { id: string; url: string; filename: string; received: number; total: number | null; speed: number; status: Status; path?: string; addedAt?: number; resumePending?: boolean; error?: string };
 type Progress = { id: string; received: number; total: number | null; status: Status; filename: string; error?: string };
 type ExtensionDownload = { id: string; url: string; filename: string };
 type Page = 'downloads' | 'queue' | 'settings' | 'about';
@@ -46,11 +46,11 @@ export default function App() {
     if (!isTauri()) return;
     invoke<string>('extension_token').then(setExtensionToken).catch(() => undefined);
     invoke<string>('get_download_folder').then(setDownloadFolder).catch(() => undefined);
-    invoke<Array<{ id: string; url: string; filename: string; received: number }>>('restore_downloads').then(restored => {
+    invoke<Array<{ id: string; url: string; filename: string; received: number; path: string }>>('restore_downloads').then(restored => {
       if (!restored.length) return;
       setItems(current => {
         const known = new Set(current.map(item => item.id));
-        const resumed: Download[] = restored.filter(item => !known.has(item.id)).map(item => ({ ...item, total: null, speed: 0, status: 'paused' }));
+        const resumed: Download[] = restored.filter(item => !known.has(item.id)).map(item => ({ ...item, total: null, speed: 0, status: 'paused', addedAt: Date.now() }));
         return [...current, ...resumed];
       });
     }).catch(error => setMessage(`Could not restore downloads: ${String(error)}`));
@@ -79,7 +79,7 @@ export default function App() {
     let unlistenExtension: (() => void) | undefined;
     if (isTauri()) listen<ExtensionDownload>('extension-download', event => {
       const download = event.payload;
-      setItems(current => current.some(item => item.id === download.id) ? current : [...current, { ...download, received: 0, total: null, speed: 0, status: 'queued' }]);
+      setItems(current => current.some(item => item.id === download.id) ? current : [...current, { ...download, received: 0, total: null, speed: 0, status: 'queued', addedAt: Date.now() }]);
       setMessage(lang === 'fa' ? 'دانلود جدید از Chrome دریافت شد.' : 'New download received from Chrome.');
     }).then(fn => { unlistenExtension = fn; });
     if (isTauri()) listen<Progress>('download-progress', event => {
@@ -104,8 +104,8 @@ export default function App() {
     setItems(current => current.map(item => ids.has(item.id) ? { ...item, status: 'downloading', resumePending: false } : item));
     starting.forEach(item => {
       samples.current.set(item.id, { received: item.received, at: Date.now() });
-      const task = item.resumePending ? invoke('resume_download', { id: item.id }) : invoke<string>('start_download', { id: item.id, url: item.url });
-      task.catch(error => setItems(current => current.map(entry => entry.id === item.id ? { ...entry, status: 'error', error: String(error), speed: 0 } : entry)));
+      const task = item.resumePending ? invoke<string>('resume_download', { id: item.id }).then(() => item.path || '') : invoke<string>('start_download', { id: item.id, url: item.url });
+      task.then(path => { if (path) setItems(current => current.map(entry => entry.id === item.id ? { ...entry, path } : entry)); }).catch(error => setItems(current => current.map(entry => entry.id === item.id ? { ...entry, status: 'error', error: String(error), speed: 0 } : entry)));
     });
   }, [items, maxConcurrent]);
 
@@ -117,7 +117,7 @@ export default function App() {
       if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP and HTTPS links are supported.');
       const id = crypto.randomUUID();
       const filename = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || 'download');
-      setItems(current => [...current, { id, url: parsed.href, filename: filename || 'download', received: 0, total: null, speed: 0, status: 'queued' }]);
+      setItems(current => [...current, { id, url: parsed.href, filename: filename || 'download', received: 0, total: null, speed: 0, status: 'queued', addedAt: Date.now() }]);
       setUrl('');
       setMessage(tr('Added to the download queue.'));
     } catch (error) { setMessage(String(error)); }
@@ -132,6 +132,17 @@ export default function App() {
       setDownloadFolder(saved);
       setMessage(lang === 'fa' ? 'پوشهٔ دانلود ذخیره شد.' : 'Download folder saved.');
     } catch (error) { setMessage(String(error)); }
+  }
+
+  async function openDownloadedFile(item: Download) {
+    if (!item.path || !isTauri()) return;
+    try { await openPath(item.path); } catch (error) { setMessage(String(error)); }
+  }
+
+  async function openItemFolder(item: Download) {
+    if (!item.path || !isTauri()) return openDownloadFolder();
+    const parent = item.path.slice(0, Math.max(item.path.lastIndexOf('/'), item.path.lastIndexOf(String.fromCharCode(92))));
+    try { await openPath(parent || downloadFolder); } catch (error) { setMessage(String(error)); }
   }
 
   async function openDownloadFolder() {
@@ -210,7 +221,7 @@ export default function App() {
       <nav aria-label="Main navigation">
         {navItems.map(item => <button key={item.key} className={`nav-item ${page === item.key ? 'selected' : ''}`} onClick={() => setPage(item.key)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.key === 'queue' && queued > 0 && <b className="nav-count">{queued}</b>}</button>)}
       </nav>
-      <div className="sidebar-bottom"><span className="online-dot" />{tr("All systems ready")}<div className="sidebar-version">SwiftLoad <span>0.1.6</span></div></div>
+      <div className="sidebar-bottom"><span className="online-dot" />{tr("All systems ready")}<div className="sidebar-version">SwiftLoad <span>0.1.9</span></div></div>
     </aside>
 
     <section className="main-column">
@@ -232,9 +243,9 @@ export default function App() {
             {items.length === 0 ? <div className="empty"><img className="empty-illustration" src="/swiftload-empty.png" alt="" /><div className="empty-icon">↓</div><strong>{tr("Your list is clear")}</strong><p>{tr("Add a link above to start a download.")}</p></div> : <div className="list">{items.filter(item => showCompleted || item.status !== 'complete').map(item => {
               const percent = item.total ? Math.min(100, item.received / item.total * 100) : 0;
               const detail = item.status === 'error' ? item.error : item.status === 'complete' ? `Completed · ${fmt(item.received)}` : item.status === 'cancelled' ? 'Removed' : item.status === 'paused' ? `Paused · ${fmt(item.received)} downloaded` : item.status === 'queued' ? 'Waiting in queue' : `${fmt(item.received)}${item.total ? ` of ${fmt(item.total)}` : ' downloaded'}`;
-              return <article className={`download ${compactRows ? 'compact-row' : ''} ${selectedDownload === item.id ? 'selected-download' : ''}`} key={item.id} onClick={() => setSelectedDownload(selectedDownload === item.id ? null : item.id)}><div className="file-icon">⇩</div><div className="file-info"><div className="file-title-row"><strong title={item.filename}>{item.filename}</strong><span className={`badge ${item.status}`}>{tr(item.status)}</span></div><span className="file-detail">{detail}</span><div className="progress"><i className={item.status} style={{ width: `${item.status === 'complete' ? 100 : percent}%` }} /></div></div><div className="download-meta">{item.status === 'downloading' ? <><b>{fmt(item.speed)}/s</b><span>{item.total ? `${Math.floor(percent)}%` : '—'}</span></> : item.status === 'complete' ? <b>{fmt(item.received)}</b> : null}</div><div className="item-actions">{item.status === 'downloading' && <button className="icon-button" onClick={e => { e.stopPropagation(); void pause(item.id); }} title={tr("Pause and queue")} aria-label={tr("Pause and queue")}>Ⅱ</button>}{item.status === 'paused' && <button className="icon-button" onClick={e => { e.stopPropagation(); void resume(item.id); }} title={tr("Resume")} aria-label={tr("Resume")}>▶</button>}{item.status === 'queued' && <button className="icon-button" onClick={e => { e.stopPropagation(); setItems(current => current.map(entry => entry.id === item.id ? { ...entry, status: 'queued' } : entry)); }} title="Waiting in queue" aria-label="Waiting in queue">⋯</button>}{!['complete', 'cancelled'].includes(item.status) && <button className="icon-button remove-button" onClick={e => { e.stopPropagation(); void remove(item.id); }} title={tr("Remove")} aria-label={tr("Remove")}>×</button>}</div></article>;
+              return <article className={`download ${compactRows ? 'compact-row' : ''} ${selectedDownload === item.id ? 'selected-download' : ''}`} key={item.id} onClick={() => setSelectedDownload(selectedDownload === item.id ? null : item.id)}><div className={`file-icon file-icon-${(item.filename.split('.').pop() || 'file').toLowerCase()}`}>{(item.filename.split('.').pop() || '↓').slice(0, 3).toUpperCase()}</div><div className="file-info"><div className="file-title-row"><strong title={item.filename}>{item.filename}</strong><span className={`badge ${item.status}`}>{tr(item.status)}</span></div><span className="file-detail">{detail}</span><div className="progress"><i className={item.status} style={{ width: `${item.status === 'complete' ? 100 : percent}%` }} /></div></div><div className="download-meta">{item.status === 'downloading' ? <><b>{fmt(item.speed)}/s</b><span>{item.total ? `${Math.floor(percent)}%` : '—'}</span></> : item.status === 'complete' ? <b>{fmt(item.received)}</b> : null}</div><div className="item-actions">{item.status === 'downloading' && <button className="icon-button" onClick={e => { e.stopPropagation(); void pause(item.id); }} title={tr("Pause and queue")} aria-label={tr("Pause and queue")}>Ⅱ</button>}{item.status === 'paused' && <button className="icon-button" onClick={e => { e.stopPropagation(); void resume(item.id); }} title={tr("Resume")} aria-label={tr("Resume")}>▶</button>}{item.status === 'queued' && <button className="icon-button" onClick={e => { e.stopPropagation(); setItems(current => current.map(entry => entry.id === item.id ? { ...entry, status: 'queued' } : entry)); }} title="Waiting in queue" aria-label="Waiting in queue">⋯</button>}{!['complete', 'cancelled'].includes(item.status) && <button className="icon-button remove-button" onClick={e => { e.stopPropagation(); void remove(item.id); }} title={tr("Remove")} aria-label={tr("Remove")}>×</button>}</div></article>;
             })}</div>}
-            {items.filter(item => item.id === selectedDownload).map(item => <aside className="download-details" key={`detail-${item.id}`}><div className="detail-heading"><div className="file-icon">⇩</div><div><strong>{item.filename}</strong><span>{tr(item.status)} · {fmt(item.received)}{item.total ? ` / ${fmt(item.total)}` : ''}</span></div><button className="icon-button" onClick={() => setSelectedDownload(null)} aria-label="Close details">×</button></div><div className="detail-row"><span>Location</span><b>{tr('Downloads')} / {item.filename}</b></div><div className="detail-row"><span>Added</span><b>{new Date().toLocaleString(lang === 'fa' ? 'fa-IR' : undefined)}</b></div><div className="detail-row"><span>Priority</span><b>Normal</b></div><div className="detail-row"><span>Source</span><a href={item.url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{item.url}</a></div></aside>)}
+            {items.filter(item => item.id === selectedDownload).map(item => <aside className="download-details" key={`detail-${item.id}`}><div className="detail-heading"><div className="file-icon detail-file-icon">{(item.filename.split('.').pop() || '↓').slice(0, 3).toUpperCase()}</div><div><strong>{item.filename}</strong><span>{tr(item.status)} · {fmt(item.received)}{item.total ? ` / ${fmt(item.total)}` : ''}</span></div><button className="icon-button" onClick={() => setSelectedDownload(null)} aria-label="Close details">×</button></div><div className="detail-progress"><div><span>{item.total ? `${Math.floor(item.received / item.total * 100)}%` : tr(item.status)}</span><b>{item.status === 'downloading' ? `${fmt(item.speed)}/s` : fmt(item.received)}</b></div><div className="progress"><i className={item.status} style={{ width: `${item.status === 'complete' ? 100 : item.total ? Math.min(100, item.received / item.total * 100) : 0}%` }} /></div></div><div className="detail-row"><span>{lang === 'fa' ? 'محل ذخیره' : 'Saved to'}</span><b>{item.path || downloadFolder || tr('Downloads')}</b></div><div className="detail-row"><span>{lang === 'fa' ? 'حجم' : 'Size'}</span><b>{fmt(item.received)}{item.total ? ` / ${fmt(item.total)}` : ''}</b></div><div className="detail-row"><span>{lang === 'fa' ? 'افزوده‌شده' : 'Added at'}</span><b>{item.addedAt ? new Date(item.addedAt).toLocaleString(lang === 'fa' ? 'fa-IR' : undefined) : '—'}</b></div><div className="detail-row"><span>{lang === 'fa' ? 'پیوند فایل' : 'Source URL'}</span><a href={item.url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{item.url}</a></div><div className="detail-actions"><button className="quiet-button" disabled={!item.path || item.status !== 'complete'} onClick={() => void openDownloadedFile(item)}>↗ {lang === 'fa' ? 'بازکردن فایل' : 'Open file'}</button><button className="quiet-button" onClick={() => void openItemFolder(item)}>▣ {lang === 'fa' ? 'بازکردن پوشه' : 'Open folder'}</button></div></aside>)}
           </section>
         </>}
 
@@ -260,10 +271,10 @@ export default function App() {
 
         {page === 'about' && <>
           <div className="page-heading"><div><p className="eyebrow">{tr("A LITTLE ABOUT THIS APP")}</p><h1>{tr("About SwiftLoad")}</h1><p className="subheading">{tr("A simple, focused home for your downloads.")}</p></div></div>
-          <section className="about-card"><img className="about-mark app-icon" src="/swiftload-icon.png" alt="" /><h2>SwiftLoad</h2><p className="about-version">Version 0.1.6 · Download manager</p><div className="about-rule"/><div className="about-row"><span>{tr("Repository")}</span><a href="https://github.com/Manixpcshot/SwiftLoad" target="_blank" rel="noreferrer">github.com/Manixpcshot/SwiftLoad ↗</a></div><div className="about-row"><span>{tr("Created by")}</span><strong>Manixpcshot</strong></div><div className="about-row"><span>{tr("Built with")}</span><strong>Tauri · React</strong></div></section>
+          <section className="about-card"><img className="about-mark app-icon" src="/swiftload-icon.png" alt="" /><h2>SwiftLoad</h2><p className="about-version">Version 0.1.9 · Download manager</p><div className="about-rule"/><div className="about-row"><span>{tr("Repository")}</span><a href="https://github.com/Manixpcshot/SwiftLoad" target="_blank" rel="noreferrer">github.com/Manixpcshot/SwiftLoad ↗</a></div><div className="about-row"><span>{tr("Created by")}</span><strong>Manixpcshot</strong></div><div className="about-row"><span>{tr("Built with")}</span><strong>Tauri · React</strong></div></section>
         </>}
       </div>
-      <footer className="statusbar"><span><i className="online-dot" />{message}</span><span>SwiftLoad <b>·</b> v0.1.6</span></footer>
+      <footer className="statusbar"><span><i className="online-dot" />{message}</span><span>SwiftLoad <b>·</b> v0.1.9</span></footer>
     </section>
   </main>;
 }

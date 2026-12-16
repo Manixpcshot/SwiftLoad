@@ -13,7 +13,7 @@ struct Downloads(Mutex<HashMap<String, DownloadTask>>);
 struct SavedDownload { id: String, url: String, filename: String, path: PathBuf }
 
 #[derive(Clone, Serialize)]
-struct RestoredDownload { id: String, url: String, filename: String, received: u64 }
+struct RestoredDownload { id: String, url: String, filename: String, received: u64, path: String }
 
 struct ExtensionBridge { token: String }
 
@@ -85,7 +85,7 @@ fn restore_downloads(state: State<'_, Downloads>) -> Result<Vec<RestoredDownload
         if !item.path.exists() && std::fs::metadata(&item.path).is_err() { continue; }
         let received = std::fs::metadata(&item.path).map(|metadata| metadata.len()).unwrap_or(0);
         tasks.insert(item.id.clone(), DownloadTask { token: CancellationToken::new(), url: item.url.clone(), filename: item.filename.clone(), path: item.path, paused: true });
-        restored.push(RestoredDownload { id: item.id, url: item.url, filename: item.filename, received });
+        restored.push(RestoredDownload { id: item.id, url: item.url, filename: item.filename, received, path: item.path.to_string_lossy().to_string() });
     }
     Ok(restored)
 }
@@ -128,8 +128,9 @@ async fn start_download(app: AppHandle, state: State<'_, Downloads>, id: String,
         tasks.insert(id.clone(), DownloadTask { token: token.clone(), url: parsed.to_string(), filename: filename.clone(), path: path.clone(), paused: false });
     }
     persist_downloads(&state)?;
-    launch_download(app, id, parsed.to_string(), filename.clone(), path, token, 0);
-    Ok(filename)
+    let saved_path = path.to_string_lossy().to_string();
+    launch_download(app, id, parsed.to_string(), filename, path, token, 0);
+    Ok(saved_path)
 }
 
 #[tauri::command]

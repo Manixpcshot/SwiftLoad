@@ -1,6 +1,6 @@
 [package]
 name = "swiftload"
-version = "0.1.8"
+version = "0.1.9"
 description = "A simple, fast download manager"
 authors = ["SwiftLoad"]
 edition = "2021"
