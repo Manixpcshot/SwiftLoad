@@ -1,6 +1,6 @@
 [package]
 name = "swiftload"
-version = "0.1.7"
+version = "0.1.8"
 description = "A simple, fast download manager"
 authors = ["SwiftLoad"]
 edition = "2021"
@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio = { version = "1", features = ["sync", "fs", "io-util", "macros", "net"] }
 tokio-util = "0.7"

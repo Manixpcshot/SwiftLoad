@@ -10,6 +10,8 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-is-maximized",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "dialog:allow-open",
+    "opener:allow-open-path"
   ]
 }

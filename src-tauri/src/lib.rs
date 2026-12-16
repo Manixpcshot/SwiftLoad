@@ -90,12 +90,36 @@ fn restore_downloads(state: State<'_, Downloads>) -> Result<Vec<RestoredDownload
     Ok(restored)
 }
 
+fn configured_download_dir() -> Result<PathBuf, String> {
+    let config = download_state_path()?.parent().ok_or("Could not locate app settings")?.to_path_buf();
+    let saved = config.join("download-folder.txt");
+    if let Ok(value) = std::fs::read_to_string(saved) {
+        let path = PathBuf::from(value.trim());
+        if path.is_dir() { return Ok(path); }
+    }
+    dirs::download_dir().or_else(|| dirs::home_dir().map(|p| p.join("Downloads"))).ok_or_else(|| "Could not locate the Downloads folder".to_string())
+}
+
+#[tauri::command]
+fn get_download_folder() -> Result<String, String> {
+    configured_download_dir().map(|path| path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn set_download_folder(path: String) -> Result<String, String> {
+    let folder = PathBuf::from(path.trim());
+    if !folder.is_absolute() || !folder.is_dir() { return Err("Select an existing folder".into()); }
+    let config = download_state_path()?.parent().ok_or("Could not locate app settings")?.to_path_buf();
+    std::fs::write(config.join("download-folder.txt"), folder.to_string_lossy().as_bytes()).map_err(|error| error.to_string())?;
+    Ok(folder.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 async fn start_download(app: AppHandle, state: State<'_, Downloads>, id: String, url: String) -> Result<String, String> {
     let parsed = url::Url::parse(&url).map_err(|e| e.to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") { return Err("Only HTTP and HTTPS links are supported".into()); }
     let filename = filename_from_url(&parsed);
-    let root = dirs::download_dir().or_else(|| dirs::home_dir().map(|p| p.join("Downloads"))).ok_or("Could not locate the Downloads folder")?;
+    let root = configured_download_dir()?;
     let path = unique_path(root, &filename);
     let token = CancellationToken::new();
     {
@@ -331,6 +355,8 @@ pub fn run() {
         .manage(Downloads::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let token = load_extension_token(app).map_err(std::io::Error::other)?;
             app.manage(ExtensionBridge { token: token.clone() });
@@ -338,7 +364,7 @@ pub fn run() {
             tauri::async_runtime::spawn(extension_bridge(handle, token));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, restore_downloads, extension_token])
+        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, restore_downloads, get_download_folder, set_download_folder, extension_token])
         .run(tauri::generate_context!())
         .expect("error while running SwiftLoad");
 }

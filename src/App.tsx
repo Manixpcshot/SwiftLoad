@@ -4,6 +4,8 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { check } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { openPath } from '@tauri-apps/plugin-opener';
 
 type Status = 'queued' | 'downloading' | 'paused' | 'complete' | 'cancelled' | 'error';
 type Download = { id: string; url: string; filename: string; received: number; total: number | null; speed: number; status: Status; resumePending?: boolean; error?: string };
@@ -33,15 +35,17 @@ export default function App() {
   const [accent, setAccent] = useState(() => localStorage.getItem('swiftload-accent') || '#6d9e7a');
   const [compactRows, setCompactRows] = useState(() => localStorage.getItem('swiftload-compact') === 'true');
   const [showCompleted, setShowCompleted] = useState(() => localStorage.getItem('swiftload-show-completed') !== 'false');
+  const [maxConcurrent, setMaxConcurrent] = useState(() => Math.max(1, Math.min(8, Number(localStorage.getItem('swiftload-max-concurrent')) || 3)));
+  const [downloadFolder, setDownloadFolder] = useState('');
   const [extensionToken, setExtensionToken] = useState('');
   const [extensionCopied, setExtensionCopied] = useState(false);
   const tr = (text: string) => lang === 'fa' ? (fa[text] || text) : text;
-  const launching = useRef<string | null>(null);
   const samples = useRef(new Map<string, { received: number; at: number }>());
 
   useEffect(() => {
     if (!isTauri()) return;
     invoke<string>('extension_token').then(setExtensionToken).catch(() => undefined);
+    invoke<string>('get_download_folder').then(setDownloadFolder).catch(() => undefined);
     invoke<Array<{ id: string; url: string; filename: string; received: number }>>('restore_downloads').then(restored => {
       if (!restored.length) return;
       setItems(current => {
@@ -65,9 +69,10 @@ export default function App() {
     localStorage.setItem('swiftload-accent', accent);
     localStorage.setItem('swiftload-compact', String(compactRows));
     localStorage.setItem('swiftload-show-completed', String(showCompleted));
+    localStorage.setItem('swiftload-max-concurrent', String(maxConcurrent));
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
-  }, [theme, lang, fontChoice, accent, compactRows, showCompleted]);
+  }, [theme, lang, fontChoice, accent, compactRows, showCompleted, maxConcurrent]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -83,7 +88,6 @@ export default function App() {
       const previous = samples.current.get(p.id);
       const speed = previous && now > previous.at ? Math.max(0, (p.received - previous.received) / ((now - previous.at) / 1000)) : 0;
       samples.current.set(p.id, { received: p.received, at: now });
-      if (['paused', 'complete', 'cancelled', 'error'].includes(p.status)) launching.current = null;
       setItems(current => current.map(item => item.id === p.id ? { ...item, ...p, total: p.total ?? item.total, speed: p.status === 'downloading' ? speed : 0 } : item));
     }).then(fn => { unlisten = fn; });
     const windowApi = getWindowApi();
@@ -91,21 +95,19 @@ export default function App() {
     return () => { unlisten?.(); unlistenExtension?.(); };
   }, []);
 
-  // A single active transfer keeps the queue predictable; paused work keeps its partial file and can resume.
+  // Keep the configured number of transfers active while preserving queue order.
   useEffect(() => {
-    if (launching.current || items.some(item => item.status === 'downloading')) return;
-    const next = items.find(item => item.status === 'queued');
-    if (!next) return;
-    launching.current = next.id;
-    samples.current.set(next.id, { received: next.received, at: Date.now() });
-    const resumeExisting = Boolean(next.resumePending);
-    setItems(current => current.map(item => item.id === next.id ? { ...item, status: 'downloading', resumePending: false } : item));
-    const started = resumeExisting ? invoke('resume_download', { id: next.id }) : invoke<string>('start_download', { id: next.id, url: next.url });
-    started.catch(error => {
-      launching.current = null;
-      setItems(current => current.map(item => item.id === next.id ? { ...item, status: 'error', error: String(error), speed: 0 } : item));
+    const slots = Math.max(0, maxConcurrent - items.filter(item => item.status === 'downloading').length);
+    const starting = items.filter(item => item.status === 'queued').slice(0, slots);
+    if (!starting.length) return;
+    const ids = new Set(starting.map(item => item.id));
+    setItems(current => current.map(item => ids.has(item.id) ? { ...item, status: 'downloading', resumePending: false } : item));
+    starting.forEach(item => {
+      samples.current.set(item.id, { received: item.received, at: Date.now() });
+      const task = item.resumePending ? invoke('resume_download', { id: item.id }) : invoke<string>('start_download', { id: item.id, url: item.url });
+      task.catch(error => setItems(current => current.map(entry => entry.id === item.id ? { ...entry, status: 'error', error: String(error), speed: 0 } : entry)));
     });
-  }, [items]);
+  }, [items, maxConcurrent]);
 
   async function addDownload(event: React.FormEvent) {
     event.preventDefault();
@@ -119,6 +121,22 @@ export default function App() {
       setUrl('');
       setMessage(tr('Added to the download queue.'));
     } catch (error) { setMessage(String(error)); }
+  }
+
+  async function chooseDownloadFolder() {
+    if (!isTauri()) { setMessage('Folder selection is available in the desktop app.'); return; }
+    try {
+      const selected = await openDialog({ directory: true, multiple: false, title: lang === 'fa' ? 'انتخاب پوشهٔ دانلود' : 'Choose download folder' });
+      if (!selected || Array.isArray(selected)) return;
+      const saved = await invoke<string>('set_download_folder', { path: selected });
+      setDownloadFolder(saved);
+      setMessage(lang === 'fa' ? 'پوشهٔ دانلود ذخیره شد.' : 'Download folder saved.');
+    } catch (error) { setMessage(String(error)); }
+  }
+
+  async function openDownloadFolder() {
+    if (!downloadFolder || !isTauri()) return;
+    try { await openPath(downloadFolder); } catch (error) { setMessage(String(error)); }
   }
 
   async function checkForUpdates() {
@@ -164,7 +182,6 @@ export default function App() {
       try { await invoke('cancel_download', { id }); }
       catch (error) { setMessage(String(error)); return; }
     }
-    if (launching.current === id) launching.current = null;
     setItems(current => current.map(entry => entry.id === id ? { ...entry, status: 'cancelled', speed: 0 } : entry));
     setMessage(tr('Removed from the queue.'));
   }
@@ -230,7 +247,8 @@ export default function App() {
         {page === 'settings' && <>
           <div className="page-heading"><div><p className="eyebrow">{tr("MAKE IT YOURS")}</p><h1>{tr("Settings")}</h1><p className="subheading">{tr("A few simple preferences for SwiftLoad.")}</p></div></div>
           <section className="settings-card"><div><strong>{tr("Appearance")}</strong><p>{tr("A calm, bright morning palette.")}</p></div><div className="choice-pills theme-choices">{themeOptions.map(option => <button key={option.id} className={theme === option.id ? "active" : ""} onClick={() => setTheme(option.id)}>{tr(option.label)}</button>)}</div></section>
-          <section className="settings-card"><div><strong>{tr("Download location")}</strong><p>{tr("Files are saved to your system Downloads folder.")}</p></div><span className="setting-value">{tr("Downloads")}</span></section>
+          <section className="settings-card"><div><strong>{tr("Download location")}</strong><p>{downloadFolder || tr("Files are saved to your system Downloads folder.")}</p></div><div className="location-actions"><button className="quiet-button" onClick={() => void chooseDownloadFolder()}>{lang === 'fa' ? 'انتخاب پوشه' : 'Choose folder'}</button><button className="quiet-button" onClick={() => void openDownloadFolder()} disabled={!downloadFolder}>{lang === 'fa' ? 'بازکردن پوشه' : 'Open folder'}</button></div></section>
+          <section className="settings-card"><div><strong>{lang === 'fa' ? 'دانلودهای هم‌زمان' : 'Concurrent downloads'}</strong><p>{lang === 'fa' ? 'تعداد فایل‌هایی که هم‌زمان دانلود می‌شوند' : 'How many files SwiftLoad transfers at once'}</p></div><label className="concurrency-setting"><input type="range" min="1" max="8" value={maxConcurrent} onChange={e => setMaxConcurrent(Number(e.target.value))}/><b>{maxConcurrent}</b></label></section>
           <section className="settings-card"><div><strong>{tr("Automatic updates")}</strong><p>{tr("Updates are verified before they are installed.")}</p></div><button className="quiet-button" onClick={checkForUpdates} disabled={checkingUpdate}>{checkingUpdate ? tr('Checking…') : tr('Check now')}</button></section>
           <section className="settings-card"><div><strong>{tr('Font')}</strong><p>{lang === 'fa' ? 'انتخاب قلم نمایش برنامه' : 'Choose the app typeface'}</p></div><div className="choice-pills font-choices">{fontOptions.map(option => <button key={option.id} className={fontChoice === option.id ? 'active' : ''} onClick={() => setFontChoice(option.id)}>{tr(option.label)}</button>)}</div></section>
           <section className="settings-card"><div><strong>{lang === 'fa' ? 'رنگ دلخواه' : 'Custom accent color'}</strong><p>{lang === 'fa' ? 'رنگ اصلی دکمه‌ها و نشانگرها' : 'Personalize buttons and highlights'}</p></div><label className="color-setting"><input type="color" value={accent} onChange={e => setAccent(e.target.value)} aria-label="Custom accent color"/><code>{accent.toUpperCase()}</code></label></section>
