@@ -40,7 +40,16 @@ export default function App() {
   const samples = useRef(new Map<string, { received: number; at: number }>());
 
   useEffect(() => {
-    if (isTauri()) invoke<string>('extension_token').then(setExtensionToken).catch(() => undefined);
+    if (!isTauri()) return;
+    invoke<string>('extension_token').then(setExtensionToken).catch(() => undefined);
+    invoke<Array<{ id: string; url: string; filename: string; received: number }>>('restore_downloads').then(restored => {
+      if (!restored.length) return;
+      setItems(current => {
+        const known = new Set(current.map(item => item.id));
+        const resumed: Download[] = restored.filter(item => !known.has(item.id)).map(item => ({ ...item, total: null, speed: 0, status: 'paused' }));
+        return [...current, ...resumed];
+      });
+    }).catch(error => setMessage(`Could not restore downloads: ${String(error)}`));
   }, []);
 
   async function copyExtensionToken() {

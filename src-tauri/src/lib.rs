@@ -9,6 +9,12 @@ use tokio_util::sync::CancellationToken;
 #[derive(Default)]
 struct Downloads(Mutex<HashMap<String, DownloadTask>>);
 
+#[derive(Clone, Serialize, Deserialize)]
+struct SavedDownload { id: String, url: String, filename: String, path: PathBuf }
+
+#[derive(Clone, Serialize)]
+struct RestoredDownload { id: String, url: String, filename: String, received: u64 }
+
 struct ExtensionBridge { token: String }
 
 #[derive(Deserialize)]
@@ -52,6 +58,38 @@ fn filename_from_url(url: &url::Url) -> String {
     if name.is_empty() { "download".to_string() } else { name.chars().take(180).collect() }
 }
 
+fn download_state_path() -> Result<PathBuf, String> {
+    let mut path = dirs::config_dir().ok_or("Could not locate the app configuration folder")?;
+    path.push("SwiftLoad");
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    path.push("downloads.json");
+    Ok(path)
+}
+
+fn persist_downloads(state: &Downloads) -> Result<(), String> {
+    let entries: Vec<SavedDownload> = state.0.lock().map_err(|_| "Download manager unavailable")?.iter().map(|(id, task)| SavedDownload { id: id.clone(), url: task.url.clone(), filename: task.filename.clone(), path: task.path.clone() }).collect();
+    let bytes = serde_json::to_vec_pretty(&entries).map_err(|e| e.to_string())?;
+    let path = download_state_path()?;
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(temporary, path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn restore_downloads(state: State<'_, Downloads>) -> Result<Vec<RestoredDownload>, String> {
+    let path = download_state_path()?;
+    let entries: Vec<SavedDownload> = match std::fs::read(path) { Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(), Err(_) => Vec::new() };
+    let mut tasks = state.0.lock().map_err(|_| "Download manager unavailable")?;
+    let mut restored = Vec::new();
+    for item in entries {
+        if !item.path.exists() && std::fs::metadata(&item.path).is_err() { continue; }
+        let received = std::fs::metadata(&item.path).map(|metadata| metadata.len()).unwrap_or(0);
+        tasks.insert(item.id.clone(), DownloadTask { token: CancellationToken::new(), url: item.url.clone(), filename: item.filename.clone(), path: item.path, paused: true });
+        restored.push(RestoredDownload { id: item.id, url: item.url, filename: item.filename, received });
+    }
+    Ok(restored)
+}
+
 #[tauri::command]
 async fn start_download(app: AppHandle, state: State<'_, Downloads>, id: String, url: String) -> Result<String, String> {
     let parsed = url::Url::parse(&url).map_err(|e| e.to_string())?;
@@ -65,17 +103,21 @@ async fn start_download(app: AppHandle, state: State<'_, Downloads>, id: String,
         if tasks.contains_key(&id) { return Err("Duplicate download identifier".into()); }
         tasks.insert(id.clone(), DownloadTask { token: token.clone(), url: parsed.to_string(), filename: filename.clone(), path: path.clone(), paused: false });
     }
+    persist_downloads(&state)?;
     launch_download(app, id, parsed.to_string(), filename.clone(), path, token, 0);
     Ok(filename)
 }
 
 #[tauri::command]
-fn pause_download(state: State<'_, Downloads>, id: String) -> Result<(), String> {
+fn pause_download(app: AppHandle, state: State<'_, Downloads>, id: String) -> Result<(), String> {
     let mut tasks = state.0.lock().map_err(|_| "Download manager unavailable")?;
     let task = tasks.get_mut(&id).ok_or("Download is no longer active")?;
     if task.paused { return Ok(()); }
     task.paused = true;
     task.token.cancel();
+    drop(tasks);
+    persist_downloads(&state)?;
+    let _ = app;
     Ok(())
 }
 
@@ -91,6 +133,7 @@ fn resume_download(app: AppHandle, state: State<'_, Downloads>, id: String) -> R
         task.paused = false;
         (task.url.clone(), task.filename.clone(), task.path.clone(), token, offset)
     };
+    let _ = persist_downloads(&state);
     launch_download(app, id, url, filename, path, token, offset);
     Ok(())
 }
@@ -100,6 +143,7 @@ fn cancel_download(state: State<'_, Downloads>, id: String) -> Result<(), String
     let task = state.0.lock().map_err(|_| "Download manager unavailable")?.remove(&id).ok_or("Download is no longer active")?;
     task.token.cancel();
     if task.paused { let _ = std::fs::remove_file(task.path); }
+    persist_downloads(&state)?;
     Ok(())
 }
 
@@ -109,6 +153,7 @@ fn launch_download(app: AppHandle, id: String, url: String, filename: String, pa
         match outcome {
             Ok(DownloadOutcome::Complete) => {
                 if let Ok(mut tasks) = app.state::<Downloads>().0.lock() { tasks.remove(&id); }
+                let _ = persist_downloads(&app.state::<Downloads>());
             }
             Ok(DownloadOutcome::Paused) => {
                 let received = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(offset);
@@ -116,6 +161,7 @@ fn launch_download(app: AppHandle, id: String, url: String, filename: String, pa
             }
             Err(error) => {
                 if let Ok(mut tasks) = app.state::<Downloads>().0.lock() { tasks.remove(&id); }
+                let _ = persist_downloads(&app.state::<Downloads>());
                 let status = if error == "Download cancelled" { "cancelled" } else { "error" };
                 emit(&app, Progress { id, filename, received: 0, total: None, status, error: if status == "error" { Some(error) } else { None } });
             }
@@ -292,7 +338,7 @@ pub fn run() {
             tauri::async_runtime::spawn(extension_bridge(handle, token));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, extension_token])
+        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, restore_downloads, extension_token])
         .run(tauri::generate_context!())
         .expect("error while running SwiftLoad");
 }
