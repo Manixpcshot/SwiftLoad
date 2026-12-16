@@ -84,8 +84,9 @@ fn restore_downloads(state: State<'_, Downloads>) -> Result<Vec<RestoredDownload
     for item in entries {
         if !item.path.exists() && std::fs::metadata(&item.path).is_err() { continue; }
         let received = std::fs::metadata(&item.path).map(|metadata| metadata.len()).unwrap_or(0);
+        let saved_path = item.path.to_string_lossy().to_string();
         tasks.insert(item.id.clone(), DownloadTask { token: CancellationToken::new(), url: item.url.clone(), filename: item.filename.clone(), path: item.path, paused: true });
-        restored.push(RestoredDownload { id: item.id, url: item.url, filename: item.filename, received, path: item.path.to_string_lossy().to_string() });
+        restored.push(RestoredDownload { id: item.id, url: item.url, filename: item.filename, received, path: saved_path });
     }
     Ok(restored)
 }
