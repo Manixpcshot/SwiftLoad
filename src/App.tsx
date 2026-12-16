@@ -8,11 +8,14 @@ import { relaunch } from '@tauri-apps/plugin-process';
 type Status = 'queued' | 'downloading' | 'paused' | 'complete' | 'cancelled' | 'error';
 type Download = { id: string; url: string; filename: string; received: number; total: number | null; speed: number; status: Status; resumePending?: boolean; error?: string };
 type Progress = { id: string; received: number; total: number | null; status: Status; filename: string; error?: string };
+type ExtensionDownload = { id: string; url: string; filename: string };
 type Page = 'downloads' | 'queue' | 'settings' | 'about';
+type Theme = 'light' | 'dark' | 'ocean' | 'violet' | 'sunset';
+const themeOptions: { id: Theme; label: string }[] = [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'ocean', label: 'Ocean' }, { id: 'violet', label: 'Violet' }, { id: 'sunset', label: 'Sunset' }];
 
 const fmt = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : bytes < 1073741824 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1073741824).toFixed(2)} GB`;
 const getWindowApi = () => isTauri() ? getCurrentWindow() : null;
-const fa: Record<string, string> = {Downloads:'دانلودها',Queue:'صف دانلود',Settings:'تنظیمات',About:'درباره',LIBRARY:'کتابخانه', 'All systems ready':'همه‌چیز آماده است','YOUR FILES, IN ONE PLACE':'همهٔ فایل‌ها، یک‌جا','A quiet home for everything you bring in.':'جایی ساده و مرتب برای دانلودهای شما.','Check for updates':'بررسی به‌روزرسانی','Checking…':'در حال بررسی…','New download':'دانلود جدید','Paste a direct download link':'لینک مستقیم دانلود را اینجا وارد کنید','Add to queue':'افزودن به صف','Direct HTTP and HTTPS links · Files save to your Downloads folder':'لینک مستقیم HTTP یا HTTPS · فایل‌ها در پوشهٔ دانلود ذخیره می‌شوند',Active:'در حال دانلود','In queue':'در صف',Completed:'تکمیل‌شده','Recent downloads':'دانلودهای اخیر',file:'فایل',files:'فایل','Your list is clear':'هنوز چیزی اینجا نیست','Add a link above to start a download.':'برای شروع، لینک دانلود را وارد کنید.','UP NEXT':'در انتظار دانلود','Pause a transfer to keep it here and resume later.':'دانلود را مکث کنید تا بعداً از همین‌جا ادامه دهید.',waiting:'در انتظار','One download is currently in progress.':'یک دانلود در حال انجام است.','The next item starts automatically.':'دانلود بعدی خودکار آغاز می‌شود.','Waiting and paused':'در انتظار و متوقف‌شده','Queue is empty':'صف خالی است','New downloads will appear here.':'دانلودهای تازه اینجا نمایش داده می‌شوند.','MAKE IT YOURS':'شخصی‌سازی','A few simple preferences for SwiftLoad.':'تنظیمات سادهٔ SwiftLoad را تغییر دهید.',Appearance:'ظاهر','A calm, bright morning palette.':'پوستهٔ روشن و آرام صبحگاهی.',Light:'روشن',Dark:'تیره','Download location':'محل ذخیرهٔ دانلود','Files are saved to your system Downloads folder.':'فایل‌ها در پوشهٔ دانلود سیستم ذخیره می‌شوند.','Automatic updates':'به‌روزرسانی خودکار','Updates are verified before they are installed.':'پیش از نصب، به‌روزرسانی بررسی می‌شود.','Check now':'بررسی',Language:'زبان','A LITTLE ABOUT THIS APP':'دربارهٔ این برنامه','About SwiftLoad':'دربارهٔ SwiftLoad','A simple, focused home for your downloads.':'مدیریتی ساده برای دانلودهای شما.',Repository:'مخزن پروژه','Created by':'سازنده','Built with':'ساخته‌شده با',queued:'در صف',downloading:'در حال دانلود',paused:'متوقف',complete:'تکمیل‌شده',cancelled:'لغوشده',error:'خطا',Removed:'حذف‌شده',Waiting:'در انتظار','Waiting in queue':'در انتظار در صف',Downloading:'در حال دانلود',Paused:'متوقف',Resume:'ادامه',Remove:'حذف','Pause and queue':'مکث و افزودن به صف',downloaded:'دانلودشده',saved:'ذخیره‌شده',of:'از','You are up to date.':'برنامه به‌روز است.','Update installed. Restarting…':'به‌روزرسانی نصب شد؛ در حال راه‌اندازی مجدد…','Added to the download queue.':'به صف دانلود افزوده شد.','Download paused and kept in the queue.':'دانلود متوقف و در صف نگه داشته شد.','Added back to the queue.':'به صف بازگردانده شد.','Removed from the queue.':'از صف حذف شد.'};
+const fa: Record<string, string> = {Downloads:'دانلودها',Queue:'صف دانلود',Settings:'تنظیمات',About:'درباره',LIBRARY:'کتابخانه', 'All systems ready':'همه‌چیز آماده است','YOUR FILES, IN ONE PLACE':'همهٔ فایل‌ها، یک‌جا','A quiet home for everything you bring in.':'جایی ساده و مرتب برای دانلودهای شما.','Check for updates':'بررسی به‌روزرسانی','Checking…':'در حال بررسی…','New download':'دانلود جدید','Paste a direct download link':'لینک مستقیم دانلود را اینجا وارد کنید','Add to queue':'افزودن به صف','Direct HTTP and HTTPS links · Files save to your Downloads folder':'لینک مستقیم HTTP یا HTTPS · فایل‌ها در پوشهٔ دانلود ذخیره می‌شوند',Active:'در حال دانلود','In queue':'در صف',Completed:'تکمیل‌شده','Recent downloads':'دانلودهای اخیر',file:'فایل',files:'فایل','Your list is clear':'هنوز چیزی اینجا نیست','Add a link above to start a download.':'برای شروع، لینک دانلود را وارد کنید.','UP NEXT':'در انتظار دانلود','Pause a transfer to keep it here and resume later.':'دانلود را مکث کنید تا بعداً از همین‌جا ادامه دهید.',waiting:'در انتظار','One download is currently in progress.':'یک دانلود در حال انجام است.','The next item starts automatically.':'دانلود بعدی خودکار آغاز می‌شود.','Waiting and paused':'در انتظار و متوقف‌شده','Queue is empty':'صف خالی است','New downloads will appear here.':'دانلودهای تازه اینجا نمایش داده می‌شوند.','MAKE IT YOURS':'شخصی‌سازی','A few simple preferences for SwiftLoad.':'تنظیمات سادهٔ SwiftLoad را تغییر دهید.',Appearance:'ظاهر','A calm, bright morning palette.':'پوستهٔ روشن و آرام صبحگاهی.',Light:'روشن',Dark:'تیره',Ocean:'اقیانوس',Violet:'بنفش',Sunset:'غروب','Chrome extension':'افزونهٔ Chrome','Copy setup token':'کپی توکن اتصال','Copied!':'کپی شد!','Connecting Chrome extension':'اتصال افزونهٔ Chrome','Extension setup':'راه‌اندازی افزونه','local extension server':'سرور محلی افزونه','Load the extension':'افزونه را بارگذاری کنید','in Chrome':'در Chrome','and paste the token from SwiftLoad Settings.':'و توکن بخش تنظیمات SwiftLoad را وارد کنید.','Chrome requires your confirmation before installing extensions.':'Chrome برای نصب افزونه تأیید شما را لازم دارد.','Auto-capture works with public direct HTTP(S) links only; browser sign-in cookies are not shared.':'دریافت خودکار فقط برای لینک‌های مستقیم و عمومی HTTP(S) کار می‌کند؛ کوکی ورود مرورگر منتقل نمی‌شود.','Desktop app only':'فقط برنامهٔ دسکتاپ','Ready':'آماده','Download location':'محل ذخیرهٔ دانلود','Files are saved to your system Downloads folder.':'فایل‌ها در پوشهٔ دانلود سیستم ذخیره می‌شوند.','Automatic updates':'به‌روزرسانی خودکار','Updates are verified before they are installed.':'پیش از نصب، به‌روزرسانی بررسی می‌شود.','Check now':'بررسی',Language:'زبان','A LITTLE ABOUT THIS APP':'دربارهٔ این برنامه','About SwiftLoad':'دربارهٔ SwiftLoad','A simple, focused home for your downloads.':'مدیریتی ساده برای دانلودهای شما.',Repository:'مخزن پروژه','Created by':'سازنده','Built with':'ساخته‌شده با',queued:'در صف',downloading:'در حال دانلود',paused:'متوقف',complete:'تکمیل‌شده',cancelled:'لغوشده',error:'خطا',Removed:'حذف‌شده',Waiting:'در انتظار','Waiting in queue':'در انتظار در صف',Downloading:'در حال دانلود',Paused:'متوقف',Resume:'ادامه',Remove:'حذف','Pause and queue':'مکث و افزودن به صف',downloaded:'دانلودشده',saved:'ذخیره‌شده',of:'از','You are up to date.':'برنامه به‌روز است.','Update installed. Restarting…':'به‌روزرسانی نصب شد؛ در حال راه‌اندازی مجدد…','Added to the download queue.':'به صف دانلود افزوده شد.','Download paused and kept in the queue.':'دانلود متوقف و در صف نگه داشته شد.','Added back to the queue.':'به صف بازگردانده شد.','Removed from the queue.':'از صف حذف شد.'};
 
 export default function App() {
   const [url, setUrl] = useState('');
@@ -21,11 +24,23 @@ export default function App() {
   const [message, setMessage] = useState('Ready when you are.');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [maximized, setMaximized] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('swiftload-theme') === 'dark' ? 'dark' : 'light');
+  const [theme, setTheme] = useState<Theme>(() => { const saved = localStorage.getItem('swiftload-theme'); return themeOptions.some(option => option.id === saved) ? saved as Theme : 'light'; });
   const [lang, setLang] = useState<'en' | 'fa'>(() => localStorage.getItem('swiftload-language') === 'fa' ? 'fa' : 'en');
+  const [extensionToken, setExtensionToken] = useState('');
+  const [extensionCopied, setExtensionCopied] = useState(false);
   const tr = (text: string) => lang === 'fa' ? (fa[text] || text) : text;
   const launching = useRef<string | null>(null);
   const samples = useRef(new Map<string, { received: number; at: number }>());
+
+  useEffect(() => {
+    if (isTauri()) invoke<string>('extension_token').then(setExtensionToken).catch(() => undefined);
+  }, []);
+
+  async function copyExtensionToken() {
+    if (!extensionToken) return;
+    try { await navigator.clipboard.writeText(extensionToken); setExtensionCopied(true); window.setTimeout(() => setExtensionCopied(false), 1800); }
+    catch { setMessage('Clipboard access is unavailable.'); }
+  }
 
   useEffect(() => {
     localStorage.setItem('swiftload-theme', theme);
@@ -36,6 +51,12 @@ export default function App() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
+    let unlistenExtension: (() => void) | undefined;
+    if (isTauri()) listen<ExtensionDownload>('extension-download', event => {
+      const download = event.payload;
+      setItems(current => current.some(item => item.id === download.id) ? current : [...current, { ...download, received: 0, total: null, speed: 0, status: 'queued' }]);
+      setMessage(lang === 'fa' ? 'دانلود جدید از Chrome دریافت شد.' : 'New download received from Chrome.');
+    }).then(fn => { unlistenExtension = fn; });
     if (isTauri()) listen<Progress>('download-progress', event => {
       const p = event.payload;
       const now = Date.now();
@@ -47,7 +68,7 @@ export default function App() {
     }).then(fn => { unlisten = fn; });
     const windowApi = getWindowApi();
     if (windowApi) windowApi.isMaximized().then(setMaximized).catch(() => undefined);
-    return () => unlisten?.();
+    return () => { unlisten?.(); unlistenExtension?.(); };
   }, []);
 
   // A single active transfer keeps the queue predictable; paused work keeps its partial file and can resume.
@@ -172,10 +193,12 @@ export default function App() {
 
         {page === 'settings' && <>
           <div className="page-heading"><div><p className="eyebrow">{tr("MAKE IT YOURS")}</p><h1>{tr("Settings")}</h1><p className="subheading">{tr("A few simple preferences for SwiftLoad.")}</p></div></div>
-          <section className="settings-card"><div><strong>{tr("Appearance")}</strong><p>{tr("A calm, bright morning palette.")}</p></div><div className="choice-pills"><button className={theme === "light" ? "active" : ""} onClick={() => setTheme("light")}>{tr("Light")}</button><button className={theme === "dark" ? "active" : ""} onClick={() => setTheme("dark")}>{tr("Dark")}</button></div></section>
+          <section className="settings-card"><div><strong>{tr("Appearance")}</strong><p>{tr("A calm, bright morning palette.")}</p></div><div className="choice-pills theme-choices">{themeOptions.map(option => <button key={option.id} className={theme === option.id ? "active" : ""} onClick={() => setTheme(option.id)}>{tr(option.label)}</button>)}</div></section>
           <section className="settings-card"><div><strong>{tr("Download location")}</strong><p>{tr("Files are saved to your system Downloads folder.")}</p></div><span className="setting-value">{tr("Downloads")}</span></section>
           <section className="settings-card"><div><strong>{tr("Automatic updates")}</strong><p>{tr("Updates are verified before they are installed.")}</p></div><button className="quiet-button" onClick={checkForUpdates} disabled={checkingUpdate}>{checkingUpdate ? tr('Checking…') : tr('Check now')}</button></section>
-          <section className="settings-card"><div><strong>{tr("Language")}</strong><p>English · فارسی</p></div><div className="choice-pills"><button className={lang === "en" ? "active" : ""} onClick={() => setLang("en")}>English</button><button className={lang === "fa" ? "active" : ""} onClick={() => setLang("fa")}>فارسی</button></div></section><p className="settings-message" role="status">{message}</p>
+          <section className="settings-card"><div><strong>{tr("Language")}</strong><p>English · فارسی</p></div><div className="choice-pills"><button className={lang === "en" ? "active" : ""} onClick={() => setLang("en")}>English</button><button className={lang === "fa" ? "active" : ""} onClick={() => setLang("fa")}>فارسی</button></div></section>
+          <section className="extension-card"><div className="extension-heading"><span className="extension-icon">⌁</span><div><strong>{tr("Chrome extension")}</strong><p>{tr("local extension server")} · localhost only</p></div><span className="bridge-state"><i />{isTauri() ? tr('Ready') : tr('Desktop app only')}</span></div><div className="extension-setup"><b>{tr("Extension setup")}</b><p>{tr("Load the extension")} <code>chrome-extension</code> {tr("in Chrome")} (<code>chrome://extensions</code> → Developer mode → Load unpacked), {tr("and paste the token from SwiftLoad Settings.")}</p><div className="token-row"><code>{extensionToken || 'Launch the desktop app to generate a secure token'}</code><button className="quiet-button" onClick={copyExtensionToken} disabled={!extensionToken}>{extensionCopied ? tr("Copied!") : tr("Copy setup token")}</button></div><small>{tr("Chrome requires your confirmation before installing extensions.")} {tr("Auto-capture works with public direct HTTP(S) links only; browser sign-in cookies are not shared.")}</small></div></section>
+          <p className="settings-message" role="status">{message}</p>
         </>}
 
         {page === 'about' && <>

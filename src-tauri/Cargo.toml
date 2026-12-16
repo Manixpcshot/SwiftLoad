@@ -17,7 +17,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
-tokio = { version = "1", features = ["sync", "fs", "io-util", "macros"] }
+tokio = { version = "1", features = ["sync", "fs", "io-util", "macros", "net"] }
 tokio-util = "0.7"
 urlencoding = "2"
 futures-util = "0.3"

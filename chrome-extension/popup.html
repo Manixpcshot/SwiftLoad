@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SwiftLoad Bridge</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <header><div class="logo">S</div><div><strong>SwiftLoad</strong><small>Chrome download bridge</small></div><span id="status" class="status">Not connected</span></header>
+  <label for="token">Connection token</label><div class="token-row"><input id="token" type="password" placeholder="Paste token from SwiftLoad Settings"><button id="save">Connect</button></div>
+  <label class="toggle"><input id="auto" type="checkbox"><span><b>Auto-capture direct downloads</b><small>Forward new HTTP(S) downloads to the desktop queue.</small></span></label>
+  <button id="send" class="send">Send current tab URL to SwiftLoad</button>
+  <p id="message">Set the token shown in SwiftLoad → Settings first.</p>
+  <script src="popup.js"></script>
+</body></html>

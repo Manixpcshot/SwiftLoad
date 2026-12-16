@@ -1,11 +1,21 @@
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
 struct Downloads(Mutex<HashMap<String, DownloadTask>>);
+
+struct ExtensionBridge { token: String }
+
+#[derive(Deserialize)]
+struct ExtensionRequest { url: String }
+
+#[derive(Clone, Serialize)]
+struct ExtensionDownload { id: String, url: String, filename: String }
 
 struct DownloadTask {
     token: CancellationToken,
@@ -180,13 +190,109 @@ fn unique_path(root: PathBuf, filename: &str) -> PathBuf {
     root.join(format!("{filename}-{}", uuid::Uuid::new_v4()))
 }
 
+#[tauri::command]
+fn extension_token(state: State<'_, ExtensionBridge>) -> String { state.token.clone() }
+
+fn load_extension_token(app: &tauri::App) -> Result<String, String> {
+    let mut path = dirs::config_dir().ok_or("Could not locate the app configuration folder")?;
+    path.push("SwiftLoad");
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    path.push("chrome-extension-token");
+    if let Ok(token) = std::fs::read_to_string(&path) {
+        let token = token.trim();
+        if !token.is_empty() { return Ok(token.to_string()); }
+    }
+    let token = uuid::Uuid::new_v4().to_string();
+    std::fs::write(path, &token).map_err(|e| e.to_string())?;
+    let _ = app;
+    Ok(token)
+}
+
+async fn extension_bridge(app: AppHandle, token: String) {
+    let listener = match TcpListener::bind(("127.0.0.1", 43129)).await {
+        Ok(listener) => listener,
+        Err(error) => { eprintln!("SwiftLoad Chrome bridge unavailable: {error}"); return; }
+    };
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                let app = app.clone();
+                let token = token.clone();
+                tauri::async_runtime::spawn(async move { handle_extension_request(stream, app, token).await; });
+            }
+            Err(error) => eprintln!("SwiftLoad Chrome bridge accept failed: {error}"),
+        }
+    }
+}
+
+async fn handle_extension_request(mut stream: TcpStream, app: AppHandle, token: String) {
+    let mut request = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    let header_end;
+    loop {
+        let count = match stream.read(&mut chunk).await { Ok(0) | Err(_) => return, Ok(n) => n };
+        request.extend_from_slice(&chunk[..count]);
+        if request.len() > 16384 { return; }
+        if let Some(position) = request.windows(4).position(|part| part == b"\r\n\r\n") { header_end = position + 4; break; }
+    }
+    let header = String::from_utf8_lossy(&request[..header_end]);
+    let mut lines = header.split("\r\n");
+    let first = lines.next().unwrap_or("");
+    let mut first_parts = first.split_whitespace();
+    let method = first_parts.next().unwrap_or("");
+    let path = first_parts.next().unwrap_or("");
+    let headers: HashMap<String, String> = lines.filter_map(|line| line.split_once(':')).map(|(key, value)| (key.trim().to_ascii_lowercase(), value.trim().to_string())).collect();
+    let origin = headers.get("origin").cloned().unwrap_or_default();
+    let allowed_origin = origin.starts_with("chrome-extension://") && !origin.contains('\r') && !origin.contains('\n');
+    let authorized = headers.get("authorization").map(|value| value == &format!("Bearer {token}")).unwrap_or(false);
+    let mut status = "200 OK";
+    let mut body = String::from("{\"ok\":true}");
+    if !allowed_origin { status = "403 Forbidden"; body = String::from("{\"error\":\"Extension origin required\"}"); }
+    else if method == "OPTIONS" {
+        let response = format!("HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\nAccess-Control-Max-Age: 600\r\nVary: Origin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(response.as_bytes()).await;
+        return;
+    } else if !authorized { status = "401 Unauthorized"; body = String::from("{\"error\":\"Invalid extension token\"}"); }
+    else if method == "POST" && path == "/enqueue" {
+        let content_length = headers.get("content-length").and_then(|value| value.parse::<usize>().ok()).unwrap_or(0);
+        if content_length > 8192 { status = "413 Payload Too Large"; body = String::from("{\"error\":\"Request too large\"}"); }
+        else {
+            while request.len() - header_end < content_length {
+                let count = match stream.read(&mut chunk).await { Ok(0) | Err(_) => break, Ok(n) => n };
+                request.extend_from_slice(&chunk[..count]);
+                if request.len() > header_end + 8192 { break; }
+            }
+            let parsed = request.get(header_end..header_end.saturating_add(content_length)).and_then(|body| serde_json::from_slice::<ExtensionRequest>(body).ok());
+            match parsed {
+                Some(payload) => {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    match start_download(app.clone(), app.state::<Downloads>(), id.clone(), payload.url.clone()).await {
+                        Ok(filename) => { let _ = app.emit("extension-download", ExtensionDownload { id, url: payload.url, filename }); status = "202 Accepted"; body = String::from("{\"ok\":true}"); }
+                        Err(error) => { status = "400 Bad Request"; body = serde_json::json!({"error":error}).to_string(); }
+                    }
+                }
+                None => { status = "400 Bad Request"; body = String::from("{\"error\":\"Invalid JSON body\"}"); }
+            }
+        }
+    } else if method != "GET" || path != "/health" { status = "404 Not Found"; body = String::from("{\"error\":\"Not found\"}"); }
+    let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    let _ = stream.write_all(response.as_bytes()).await;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(Downloads::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download])
+        .setup(|app| {
+            let token = load_extension_token(app).map_err(std::io::Error::other)?;
+            app.manage(ExtensionBridge { token: token.clone() });
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(extension_bridge(handle, token));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, extension_token])
         .run(tauri::generate_context!())
         .expect("error while running SwiftLoad");
 }

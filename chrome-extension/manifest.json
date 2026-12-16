@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "SwiftLoad — Download Bridge",
+  "version": "1.0.0",
+  "description": "Send direct browser downloads to the SwiftLoad desktop queue.",
+  "permissions": ["downloads", "storage", "contextMenus"],
+  "host_permissions": ["http://127.0.0.1:43129/*"],
+  "background": { "service_worker": "service-worker.js" },
+  "action": { "default_popup": "popup.html", "default_title": "SwiftLoad" }
+}
