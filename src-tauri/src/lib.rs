@@ -1,8 +1,9 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
@@ -130,8 +131,20 @@ async fn start_download(app: AppHandle, state: State<'_, Downloads>, id: String,
     }
     persist_downloads(&state)?;
     let saved_path = path.to_string_lossy().to_string();
-    launch_download(app, id, parsed.to_string(), filename, path, token, 0);
-    Ok(saved_path)
+    let (started_sender, started_receiver) = oneshot::channel();
+    launch_download(app, id.clone(), parsed.to_string(), filename, path, token, 0, Some(started_sender));
+    match tokio::time::timeout(Duration::from_secs(30), started_receiver).await {
+        Ok(Ok(Ok(()))) => Ok(saved_path),
+        Ok(Ok(Err(error))) => Err(error),
+        Ok(Err(_)) => Err("Download failed before the server accepted it".into()),
+        Err(_) => {
+            if let Ok(mut tasks) = state.0.lock() {
+                if let Some(task) = tasks.remove(&id) { task.token.cancel(); }
+            }
+            let _ = persist_downloads(&state);
+            Err("The server took too long to start the download".into())
+        }
+    }
 }
 
 #[tauri::command]
@@ -160,7 +173,7 @@ fn resume_download(app: AppHandle, state: State<'_, Downloads>, id: String) -> R
         (task.url.clone(), task.filename.clone(), task.path.clone(), token, offset)
     };
     let _ = persist_downloads(&state);
-    launch_download(app, id, url, filename, path, token, offset);
+    launch_download(app, id, url, filename, path, token, offset, None);
     Ok(())
 }
 
@@ -173,9 +186,9 @@ fn cancel_download(state: State<'_, Downloads>, id: String) -> Result<(), String
     Ok(())
 }
 
-fn launch_download(app: AppHandle, id: String, url: String, filename: String, path: PathBuf, token: CancellationToken, offset: u64) {
+fn launch_download(app: AppHandle, id: String, url: String, filename: String, path: PathBuf, token: CancellationToken, offset: u64, started: Option<oneshot::Sender<Result<(), String>>>) {
     tauri::async_runtime::spawn(async move {
-        let outcome = perform_download(&app, &id, &filename, &url, &path, &token, offset).await;
+        let outcome = perform_download(&app, &id, &filename, &url, &path, &token, offset, started).await;
         match outcome {
             Ok(DownloadOutcome::Complete) => {
                 if let Ok(mut tasks) = app.state::<Downloads>().0.lock() { tasks.remove(&id); }
@@ -199,29 +212,55 @@ fn is_paused(app: &AppHandle, id: &str) -> bool {
     app.state::<Downloads>().0.lock().ok().and_then(|tasks| tasks.get(id).map(|task| task.paused)).unwrap_or(false)
 }
 
-async fn perform_download(app: &AppHandle, id: &str, filename: &str, url: &str, path: &PathBuf, cancel: &CancellationToken, mut offset: u64) -> Result<DownloadOutcome, String> {
+async fn perform_download(app: &AppHandle, id: &str, filename: &str, url: &str, path: &PathBuf, cancel: &CancellationToken, mut offset: u64, mut started: Option<oneshot::Sender<Result<(), String>>>) -> Result<DownloadOutcome, String> {
     let client = reqwest::Client::builder().user_agent(concat!("SwiftLoad/", env!("CARGO_PKG_VERSION"))).build().map_err(|e| e.to_string())?;
     let mut request = client.get(url);
     if offset > 0 { request = request.header(reqwest::header::RANGE, format!("bytes={offset}-")); }
     let mut response = tokio::select! {
         _ = cancel.cancelled() => return if is_paused(app, id) { Ok(DownloadOutcome::Paused) } else { Err("Download cancelled".into()) },
-        result = request.send() => result.map_err(|e| e.to_string())?,
+        result = request.send() => match result {
+            Ok(response) => response,
+            Err(error) => {
+                let message = error.to_string();
+                if let Some(sender) = started.take() { let _ = sender.send(Err(message.clone())); }
+                return Err(message);
+            }
+        },
     };
     let append = offset > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     if offset > 0 && !append {
         offset = 0;
         response = tokio::select! {
             _ = cancel.cancelled() => return if is_paused(app, id) { Ok(DownloadOutcome::Paused) } else { Err("Download cancelled".into()) },
-            result = client.get(url).send() => result.map_err(|e| e.to_string())?,
+            result = client.get(url).send() => match result {
+                Ok(response) => response,
+                Err(error) => {
+                    let message = error.to_string();
+                    if let Some(sender) = started.take() { let _ = sender.send(Err(message.clone())); }
+                    return Err(message);
+                }
+            },
         };
     }
-    if !response.status().is_success() { return Err(format!("Server returned HTTP {}", response.status())); }
+    if !response.status().is_success() {
+        let error = format!("Server returned HTTP {}", response.status());
+        if let Some(sender) = started.take() { let _ = sender.send(Err(error.clone())); }
+        return Err(error);
+    }
     let total = response.content_length().map(|length| length + offset);
     let mut stream = response.bytes_stream();
     let mut options = tokio::fs::OpenOptions::new();
     options.create(true).write(true);
     if append { options.append(true); } else { options.truncate(true); }
-    let mut file = options.open(path).await.map_err(|e| e.to_string())?;
+    let mut file = match options.open(path).await {
+        Ok(file) => file,
+        Err(error) => {
+            let message = error.to_string();
+            if let Some(sender) = started.take() { let _ = sender.send(Err(message.clone())); }
+            return Err(message);
+        }
+    };
+    if let Some(sender) = started.take() { let _ = sender.send(Ok(())); }
     let mut received = offset;
     emit(app, Progress { id: id.into(), filename: filename.into(), received, total, status: "downloading", error: None });
     loop {
