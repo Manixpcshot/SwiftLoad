@@ -158,7 +158,7 @@ export default function App() {
       <nav aria-label="Main navigation">
         {navItems.map(item => <button key={item.key} className={`nav-item ${page === item.key ? 'selected' : ''}`} onClick={() => setPage(item.key)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.key === 'queue' && queued > 0 && <b className="nav-count">{queued}</b>}</button>)}
       </nav>
-      <div className="sidebar-bottom"><span className="online-dot" />{tr("All systems ready")}<div className="sidebar-version">SwiftLoad <span>0.1.3</span></div></div>
+      <div className="sidebar-bottom"><span className="online-dot" />{tr("All systems ready")}<div className="sidebar-version">SwiftLoad <span>0.1.4</span></div></div>
     </aside>
 
     <section className="main-column">
@@ -203,10 +203,10 @@ export default function App() {
 
         {page === 'about' && <>
           <div className="page-heading"><div><p className="eyebrow">{tr("A LITTLE ABOUT THIS APP")}</p><h1>{tr("About SwiftLoad")}</h1><p className="subheading">{tr("A simple, focused home for your downloads.")}</p></div></div>
-          <section className="about-card"><img className="about-mark app-icon" src="/swiftload-icon.png" alt="" /><h2>SwiftLoad</h2><p className="about-version">Version 0.1.3 · Download manager</p><div className="about-rule"/><div className="about-row"><span>{tr("Repository")}</span><a href="https://github.com/Manixpcshot/SwiftLoad" target="_blank" rel="noreferrer">github.com/Manixpcshot/SwiftLoad ↗</a></div><div className="about-row"><span>{tr("Created by")}</span><strong>Manixpcshot</strong></div><div className="about-row"><span>{tr("Built with")}</span><strong>Tauri · React</strong></div></section>
+          <section className="about-card"><img className="about-mark app-icon" src="/swiftload-icon.png" alt="" /><h2>SwiftLoad</h2><p className="about-version">Version 0.1.4 · Download manager</p><div className="about-rule"/><div className="about-row"><span>{tr("Repository")}</span><a href="https://github.com/Manixpcshot/SwiftLoad" target="_blank" rel="noreferrer">github.com/Manixpcshot/SwiftLoad ↗</a></div><div className="about-row"><span>{tr("Created by")}</span><strong>Manixpcshot</strong></div><div className="about-row"><span>{tr("Built with")}</span><strong>Tauri · React</strong></div></section>
         </>}
       </div>
-      <footer className="statusbar"><span><i className="online-dot" />{message}</span><span>SwiftLoad <b>·</b> v0.1.3</span></footer>
+      <footer className="statusbar"><span><i className="online-dot" />{message}</span><span>SwiftLoad <b>·</b> v0.1.4</span></footer>
     </section>
   </main>;
 }
