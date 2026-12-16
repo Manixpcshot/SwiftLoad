@@ -39,7 +39,8 @@ jobs:
         run: |
           payload="$RUNNER_TEMP/swiftload-updater-check.bin"
           printf 'SwiftLoad updater signing verification; no release or key changes.\n' > "$payload"
-          npm run tauri -- signer sign "$payload" --app-version 0.1.1
+          app_version=$(node -p "require('./package.json').version")
+          npm run tauri -- signer sign "$payload" --app-version "$app_version"
           test -s "$payload.sig"
       - name: Verify test signature with the configured public key
         shell: bash

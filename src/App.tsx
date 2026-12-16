@@ -6,14 +6,16 @@ import { check } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
+import packageInfo from '../package.json';
 
 type Status = 'queued' | 'downloading' | 'paused' | 'complete' | 'cancelled' | 'error';
 type Download = { id: string; url: string; filename: string; received: number; total: number | null; speed: number; status: Status; path?: string; addedAt?: number; resumePending?: boolean; error?: string };
 type Progress = { id: string; received: number; total: number | null; status: Status; filename: string; error?: string };
-type ExtensionDownload = { id: string; url: string; filename: string };
+type ExtensionDownload = { id: string; url: string; filename: string; path: string };
 type Page = 'downloads' | 'queue' | 'settings' | 'about';
 type Theme = 'light' | 'dark' | 'midnight' | 'plum' | 'ember' | 'ocean' | 'violet' | 'sunset';
 type FontChoice = 'system' | 'rounded' | 'serif' | 'mono';
+const APP_VERSION = packageInfo.version;
 const fontOptions: { id: FontChoice; label: string }[] = [{ id: 'system', label: 'System' }, { id: 'rounded', label: 'Rounded' }, { id: 'serif', label: 'Serif' }, { id: 'mono', label: 'Mono' }];
 const themeOptions: { id: Theme; label: string }[] = [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'midnight', label: 'Midnight' }, { id: 'plum', label: 'Plum' }, { id: 'ember', label: 'Ember' }, { id: 'ocean', label: 'Ocean' }, { id: 'violet', label: 'Violet' }, { id: 'sunset', label: 'Sunset' }];
 
@@ -79,7 +81,7 @@ export default function App() {
     let unlistenExtension: (() => void) | undefined;
     if (isTauri()) listen<ExtensionDownload>('extension-download', event => {
       const download = event.payload;
-      setItems(current => current.some(item => item.id === download.id) ? current : [...current, { ...download, received: 0, total: null, speed: 0, status: 'queued', addedAt: Date.now() }]);
+      setItems(current => current.some(item => item.id === download.id) ? current : [...current, { ...download, received: 0, total: null, speed: 0, status: 'downloading', addedAt: Date.now() }]);
       setMessage(lang === 'fa' ? 'دانلود جدید از Chrome دریافت شد.' : 'New download received from Chrome.');
     }).then(fn => { unlistenExtension = fn; });
     if (isTauri()) listen<Progress>('download-progress', event => {
@@ -221,7 +223,7 @@ export default function App() {
       <nav aria-label="Main navigation">
         {navItems.map(item => <button key={item.key} className={`nav-item ${page === item.key ? 'selected' : ''}`} onClick={() => setPage(item.key)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.key === 'queue' && queued > 0 && <b className="nav-count">{queued}</b>}</button>)}
       </nav>
-      <div className="sidebar-bottom"><span className="online-dot" />{tr("All systems ready")}<div className="sidebar-version">SwiftLoad <span>0.1.9</span></div></div>
+      <div className="sidebar-bottom"><span className="online-dot" />{tr("All systems ready")}<div className="sidebar-version">SwiftLoad <span>{APP_VERSION}</span></div></div>
     </aside>
 
     <section className="main-column">
@@ -271,10 +273,10 @@ export default function App() {
 
         {page === 'about' && <>
           <div className="page-heading"><div><p className="eyebrow">{tr("A LITTLE ABOUT THIS APP")}</p><h1>{tr("About SwiftLoad")}</h1><p className="subheading">{tr("A simple, focused home for your downloads.")}</p></div></div>
-          <section className="about-card"><img className="about-mark app-icon" src="/swiftload-icon.png" alt="" /><h2>SwiftLoad</h2><p className="about-version">Version 0.1.9 · Download manager</p><div className="about-rule"/><div className="about-row"><span>{tr("Repository")}</span><a href="https://github.com/Manixpcshot/SwiftLoad" target="_blank" rel="noreferrer">github.com/Manixpcshot/SwiftLoad ↗</a></div><div className="about-row"><span>{tr("Created by")}</span><strong>Manixpcshot</strong></div><div className="about-row"><span>{tr("Built with")}</span><strong>Tauri · React</strong></div></section>
+          <section className="about-card"><img className="about-mark app-icon" src="/swiftload-icon.png" alt="" /><h2>SwiftLoad</h2><p className="about-version">Version {APP_VERSION} · Download manager</p><div className="about-rule"/><div className="about-row"><span>{tr("Repository")}</span><a href="https://github.com/Manixpcshot/SwiftLoad" target="_blank" rel="noreferrer">github.com/Manixpcshot/SwiftLoad ↗</a></div><div className="about-row"><span>{tr("Created by")}</span><strong>Manixpcshot</strong></div><div className="about-row"><span>{tr("Built with")}</span><strong>Tauri · React</strong></div></section>
         </>}
       </div>
-      <footer className="statusbar"><span><i className="online-dot" />{message}</span><span>SwiftLoad <b>·</b> v0.1.9</span></footer>
+      <footer className="statusbar"><span><i className="online-dot" />{message}</span><span>SwiftLoad <b>·</b> v{APP_VERSION}</span></footer>
     </section>
   </main>;
 }

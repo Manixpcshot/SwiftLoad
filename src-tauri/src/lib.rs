@@ -21,7 +21,7 @@ struct ExtensionBridge { token: String }
 struct ExtensionRequest { url: String }
 
 #[derive(Clone, Serialize)]
-struct ExtensionDownload { id: String, url: String, filename: String }
+struct ExtensionDownload { id: String, url: String, filename: String, path: String }
 
 struct DownloadTask {
     token: CancellationToken,
@@ -339,7 +339,7 @@ async fn handle_extension_request(mut stream: TcpStream, app: AppHandle, token: 
                 Some(payload) => {
                     let id = uuid::Uuid::new_v4().to_string();
                     match start_download(app.clone(), app.state::<Downloads>(), id.clone(), payload.url.clone()).await {
-                        Ok(filename) => { let _ = app.emit("extension-download", ExtensionDownload { id, url: payload.url, filename }); status = "202 Accepted"; body = String::from("{\"ok\":true}"); }
+                        Ok(saved_path) => { let filename = PathBuf::from(&saved_path).file_name().and_then(|name| name.to_str()).unwrap_or("download").to_string(); let _ = app.emit("extension-download", ExtensionDownload { id, url: payload.url, filename, path: saved_path }); status = "202 Accepted"; body = String::from("{\"ok\":true}"); }
                         Err(error) => { status = "400 Bad Request"; body = serde_json::json!({"error":error}).to_string(); }
                     }
                 }
