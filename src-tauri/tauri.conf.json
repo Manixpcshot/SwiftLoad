@@ -10,22 +10,46 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "SwiftLoad", "width": 1080, "height": 760, "minWidth": 720, "minHeight": 560, "decorations": false }],
-    "security": { "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost https: http://localhost:1420 ws://localhost:1420" }
+    "windows": [
+      {
+        "title": "SwiftLoad",
+        "width": 1080,
+        "height": 760,
+        "minWidth": 720,
+        "minHeight": 560,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost https: http://localhost:1420 ws://localhost:1420"
+    }
   },
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": ["nsis", "deb", "appimage", "dmg"],
+    "targets": [
+      "nsis",
+      "deb",
+      "appimage",
+      "dmg"
+    ],
     "category": "Utility",
     "shortDescription": "A simple download manager",
     "longDescription": "SwiftLoad downloads files from direct HTTP and HTTPS links with progress and cancellation.",
-    "icon": ["icons/icon.png"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   },
   "plugins": {
     "updater": {
       "pubkey": "CONFIGURE_EXISTING_TAURI_UPDATER_PUBLIC_KEY",
-      "endpoints": ["https://github.com/Manixpcshot/SwiftLoad/releases/latest/download/latest.json"],
+      "endpoints": [
+        "https://github.com/Manixpcshot/SwiftLoad/releases/latest/download/latest.json"
+      ],
       "requireSignedVersion": true
     }
   }
