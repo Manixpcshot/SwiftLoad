@@ -68,3 +68,7 @@
 
 .retry-button{color:#b47732!important;background:#fff5e5!important;font-weight:800}.retry-button:hover{background:#ffebc8!important}.retry-detail{border-color:#efd6ad!important;color:#96621f!important}.download-meta b{font-variant-numeric:tabular-nums;min-width:5.5em;text-align:end}.download-meta{font-variant-numeric:tabular-nums}.detail-actions .retry-detail{margin-inline-end:auto}
 .dark-mode .retry-button{background:#392b19!important;color:#ffd18a!important}.dark-mode .retry-detail{background:#352718!important;color:#ffd18a!important}
+
+/* Crisp, recognizable transfer controls instead of text-glyph approximations. */
+.item-actions .action-icon{display:block;width:16px;height:16px;fill:currentColor;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round;margin:auto}.item-actions .icon-button{display:grid;place-items:center;flex:0 0 34px}.item-actions .remove-button{color:#a67570}.item-actions .remove-button:hover{background:#f8e9e7;color:#bb5148}.rtl .item-actions{gap:5px}
+.dark-mode .item-actions .remove-button{color:#d69b94}.dark-mode .item-actions .remove-button:hover{background:#492a29;color:#ffaaa0}
