@@ -34,6 +34,7 @@ export default function App() {
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const [page, setPage] = useState<Page>('downloads');
+  const [navTop, setNavTop] = useState(() => localStorage.getItem('swiftload-nav-top') === 'true');
   const [message, setMessage] = useState('Ready when you are.');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -81,10 +82,11 @@ export default function App() {
     localStorage.setItem('swiftload-accent', accent);
     localStorage.setItem('swiftload-compact', String(compactRows));
     localStorage.setItem('swiftload-show-completed', String(showCompleted));
+    localStorage.setItem('swiftload-nav-top', String(navTop));
     localStorage.setItem('swiftload-max-concurrent', String(maxConcurrent));
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
-  }, [theme, lang, fontChoice, accent, compactRows, showCompleted, maxConcurrent]);
+  }, [theme, lang, fontChoice, accent, compactRows, showCompleted, maxConcurrent, navTop]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -267,9 +269,9 @@ export default function App() {
     { key: 'about', label: tr('About'), icon: 'i' },
   ];
 
-  return <main style={{ '--custom-accent': accent } as React.CSSProperties} className={`app-frame theme-${theme} font-${fontChoice} ${["dark", "midnight", "plum", "ember"].includes(theme) ? "dark-mode" : ""} ${lang === "fa" ? "rtl" : ""}`} dir={lang === "fa" ? "rtl" : "ltr"}>
+  return <main style={{ '--custom-accent': accent } as React.CSSProperties} className={`app-frame theme-${theme} font-${fontChoice} ${navTop ? 'nav-top' : ''} ${["dark", "midnight", "plum", "ember"].includes(theme) ? "dark-mode" : ""} ${lang === "fa" ? "rtl" : ""}`} dir={lang === "fa" ? "rtl" : "ltr"}>
     <aside className="sidebar">
-      <div className="brand"><img className="brand-logo" src="/swiftload-icon.png" alt="" /><span className="brand-name">SwiftLoad</span></div>
+      <div className="brand"><img className="brand-logo" src="/swiftload-icon-transparent.png" alt="" /><span className="brand-name">SwiftLoad</span></div>
       <div className="nav-label">{tr("LIBRARY")}</div>
       <nav aria-label="Main navigation">
         {navItems.map(item => <button key={item.key} className={`nav-item ${page === item.key ? 'selected' : ''}`} onClick={() => setPage(item.key)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.key === 'queue' && queued > 0 && <b className="nav-count">{queued}</b>}</button>)}
@@ -317,6 +319,7 @@ export default function App() {
           <section className="settings-card"><div><strong>{tr('Font')}</strong><p>{lang === 'fa' ? 'انتخاب قلم نمایش برنامه' : 'Choose the app typeface'}</p></div><div className="choice-pills font-choices">{fontOptions.map(option => <button key={option.id} className={fontChoice === option.id ? 'active' : ''} onClick={() => setFontChoice(option.id)}>{tr(option.label)}</button>)}</div></section>
           <section className="settings-card"><div><strong>{lang === 'fa' ? 'رنگ دلخواه' : 'Custom accent color'}</strong><p>{lang === 'fa' ? 'رنگ اصلی دکمه‌ها و نشانگرها' : 'Personalize buttons and highlights'}</p></div><label className="color-setting"><input type="color" value={accent} onChange={e => setAccent(e.target.value)} aria-label="Custom accent color"/><code>{accent.toUpperCase()}</code></label></section>
           <section className="settings-card preference-card"><div><strong>{lang === 'fa' ? 'نمایش و کتابخانه' : 'Downloads display'}</strong><p>{lang === 'fa' ? 'چیدمان و نمایش فایل‌های تکمیل‌شده' : 'Tune the download list to your workflow'}</p></div><div className="setting-toggles"><label><input type="checkbox" checked={compactRows} onChange={e => setCompactRows(e.target.checked)}/>{lang === 'fa' ? 'ردیف‌های فشرده' : 'Compact rows'}</label><label><input type="checkbox" checked={showCompleted} onChange={e => setShowCompleted(e.target.checked)}/>{lang === 'fa' ? 'نمایش دانلودهای کامل‌شده' : 'Show completed files'}</label></div></section>
+          <section className="settings-card preference-card"><div><strong>{lang === 'fa' ? 'جایگاه منوی بخش‌ها' : 'Navigation layout'}</strong><p>{lang === 'fa' ? 'انتخاب کنید منوی دانلودها و تنظیمات کجا نمایش داده شود' : 'Choose where the section navigation appears'}</p></div><label className="setting-switch"><span>{lang === 'fa' ? 'منوی افقی بالا' : 'Horizontal top menu'}</span><input type="checkbox" checked={navTop} onChange={e => setNavTop(e.target.checked)}/></label></section>
           <section className="settings-card"><div><strong>{tr("Language")}</strong><p>English · فارسی</p></div><div className="choice-pills"><button className={lang === "en" ? "active" : ""} onClick={() => setLang("en")}>English</button><button className={lang === "fa" ? "active" : ""} onClick={() => setLang("fa")}>فارسی</button></div></section>
           <section className="extension-card"><div className="extension-heading"><span className="extension-icon">⌁</span><div><strong>{tr("Chrome extension")}</strong><p>{tr("local extension server")} · localhost only</p></div><span className="bridge-state"><i />{isTauri() ? tr('Ready') : tr('Desktop app only')}</span></div><div className="extension-download"><a className="quiet-button" href="https://github.com/Manixpcshot/SwiftLoad/releases/latest" target="_blank" rel="noreferrer">↓ {lang === 'fa' ? 'دانلود افزونه از صفحهٔ ریلیز GitHub' : 'Get extension from GitHub Releases'} ↗</a><span>{lang === 'fa' ? 'بستهٔ سورس مخزن؛ پوشهٔ chrome-extension را در Chrome بارگذاری کنید.' : 'GitHub source archive includes the chrome-extension folder.'}</span></div><div className="extension-setup"><b>{tr("Extension setup")}</b><p>{tr("Load the extension")} <code>chrome-extension</code> {tr("in Chrome")} (<code>chrome://extensions</code> → Developer mode → Load unpacked), {tr("and paste the token from SwiftLoad Settings.")}</p><div className="token-row"><code>{extensionToken || 'Launch the desktop app to generate a secure token'}</code><button className="quiet-button" onClick={copyExtensionToken} disabled={!extensionToken}>{extensionCopied ? tr("Copied!") : tr("Copy setup token")}</button></div><small>{tr("Chrome requires your confirmation before installing extensions.")} {tr("Auto-capture works with public direct HTTP(S) links only; browser sign-in cookies are not shared.")}</small></div></section>
           <p className="settings-message" role="status">{message}</p>
