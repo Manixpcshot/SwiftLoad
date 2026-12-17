@@ -66,6 +66,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
+      - name: Package Chrome extension
+        if: matrix.platform == 'Windows'
+        shell: bash
+        run: |
+          zip -r "$RUNNER_TEMP/SwiftLoad-Chrome-Extension.zip" chrome-extension
+
       - name: Build and attach installers
         uses: tauri-apps/tauri-action@v0
         env:
@@ -75,7 +81,13 @@ jobs:
         with:
           tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           releaseName: SwiftLoad ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          releaseBody: Installers for Windows, Linux, and macOS. See the assets below.
+          releaseBody: Installers for Windows, Linux, and macOS. The SwiftLoad-Chrome-Extension.zip asset contains the Chrome extension; extract it and use Load unpacked at chrome://extensions.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Upload Chrome extension to the GitHub release
+        if: matrix.platform == 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" "$RUNNER_TEMP/SwiftLoad-Chrome-Extension.zip" --clobber
