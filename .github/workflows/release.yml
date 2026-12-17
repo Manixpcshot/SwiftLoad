@@ -68,9 +68,8 @@ jobs:
 
       - name: Package Chrome extension
         if: matrix.platform == 'Windows'
-        shell: bash
-        run: |
-          zip -r "$RUNNER_TEMP/SwiftLoad-Chrome-Extension.zip" chrome-extension
+        shell: pwsh
+        run: Compress-Archive -Path chrome-extension -DestinationPath "$env:RUNNER_TEMP/SwiftLoad-Chrome-Extension.zip" -Force
 
       - name: Build and attach installers
         uses: tauri-apps/tauri-action@v0
@@ -90,4 +89,5 @@ jobs:
         if: matrix.platform == 'Windows'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" "$RUNNER_TEMP/SwiftLoad-Chrome-Extension.zip" --clobber
+        shell: pwsh
+        run: gh release upload "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" "$env:RUNNER_TEMP/SwiftLoad-Chrome-Extension.zip" --clobber
