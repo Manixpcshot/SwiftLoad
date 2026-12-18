@@ -38,7 +38,7 @@ export default function App() {
   const [message, setMessage] = useState('Ready when you are.');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [maximized, setMaximized] = useState(false);
-  const [theme, setTheme] = useState<Theme>(() => { const saved = localStorage.getItem('swiftload-theme'); return themeOptions.some(option => option.id === saved) ? saved as Theme : 'light'; });
+  const [theme, setTheme] = useState<Theme>(() => { const saved = localStorage.getItem('swiftload-theme'); return themeOptions.some(option => option.id === saved) ? saved as Theme : 'dark'; });
   const [fontChoice, setFontChoice] = useState<FontChoice>(() => { const saved = localStorage.getItem('swiftload-font'); return fontOptions.some(option => option.id === saved) ? saved as FontChoice : 'system'; });
   const [lang, setLang] = useState<'en' | 'fa'>(() => localStorage.getItem('swiftload-language') === 'fa' ? 'fa' : 'en');
   const [selectedDownload, setSelectedDownload] = useState<string | null>(null);
