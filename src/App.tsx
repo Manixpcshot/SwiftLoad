@@ -277,7 +277,7 @@ export default function App() {
   ];
 
   return <main style={{ '--custom-accent': accent } as React.CSSProperties} className={`app-frame theme-${theme} font-${fontChoice} ${navTop ? 'nav-top' : ''} ${["dark", "midnight", "plum", "ember"].includes(theme) ? "dark-mode" : ""} ${lang === "fa" ? "rtl" : ""}`} dir={lang === "fa" ? "rtl" : "ltr"}>
-    <header className="titlebar" data-tauri-drag-region>
+    <header className="titlebar" data-tauri-drag-region onMouseDown={event => { if (event.button === 0 && !(event.target as HTMLElement).closest('button')) void getWindowApi()?.startDragging(); }} onDoubleClick={event => { if (!(event.target as HTMLElement).closest('button')) void windowAction('toggleMaximize'); }}>
         <span className="titlebar-title" data-tauri-drag-region>SwiftLoad <span>/</span> {navItems.find(item => item.key === page)?.label}</span>
         <div className="window-controls">
           <button aria-label="Minimize" title="Minimize" onClick={() => void windowAction('minimize')}>−</button>
