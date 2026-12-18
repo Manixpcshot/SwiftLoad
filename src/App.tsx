@@ -46,6 +46,7 @@ export default function App() {
   const [compactRows, setCompactRows] = useState(() => localStorage.getItem('swiftload-compact') === 'true');
   const [showCompleted, setShowCompleted] = useState(() => localStorage.getItem('swiftload-show-completed') !== 'false');
   const [maxConcurrent, setMaxConcurrent] = useState(() => Math.max(1, Math.min(8, Number(localStorage.getItem('swiftload-max-concurrent')) || 3)));
+  const [speedLimit, setSpeedLimit] = useState(() => Math.max(0, Math.min(10 * 1024 * 1024, Number(localStorage.getItem('swiftload-speed-limit')) || 0)));
   const [downloadFolder, setDownloadFolder] = useState('');
   const [extensionToken, setExtensionToken] = useState('');
   const [extensionCopied, setExtensionCopied] = useState(false);
@@ -87,6 +88,11 @@ export default function App() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
   }, [theme, lang, fontChoice, accent, compactRows, showCompleted, maxConcurrent, navTop]);
+
+  useEffect(() => {
+    localStorage.setItem('swiftload-speed-limit', String(speedLimit));
+    if (isTauri()) invoke('set_speed_limit', { limitBytesPerSec: speedLimit }).catch(error => setMessage(`Could not apply speed limit: ${String(error)}`));
+  }, [speedLimit]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -322,6 +328,7 @@ export default function App() {
           <div className="page-heading"><div><p className="eyebrow">{tr("MAKE IT YOURS")}</p><h1>{tr("Settings")}</h1><p className="subheading">{tr("A few simple preferences for SwiftLoad.")}</p></div><img className="page-illustration" src="/illustration-settings.svg" alt=""/></div>
           <section className="settings-card"><div><strong>{tr("Appearance")}</strong><p>{tr("A calm, bright morning palette.")}</p></div><div className="choice-pills theme-choices">{themeOptions.map(option => <button key={option.id} className={theme === option.id ? "active" : ""} onClick={() => setTheme(option.id)}>{tr(option.label)}</button>)}</div></section>
           <section className="settings-card"><div><strong>{tr("Download location")}</strong><p>{downloadFolder || tr("Files are saved to your system Downloads folder.")}</p></div><div className="location-actions"><button className="quiet-button" onClick={() => void chooseDownloadFolder()}>{lang === 'fa' ? 'انتخاب پوشه' : 'Choose folder'}</button><button className="quiet-button" onClick={() => void openDownloadFolder()} disabled={!downloadFolder}>{lang === 'fa' ? 'بازکردن پوشه' : 'Open folder'}</button></div></section>
+          <section className="settings-card"><div><strong>{lang === 'fa' ? 'محدودیت سرعت دانلود' : 'Download speed limit'}</strong><p>{lang === 'fa' ? 'سقف سرعت کلی برای همهٔ دانلودهای فعال' : 'A shared cap across all active downloads'}</p></div><select className="speed-limit-select" value={speedLimit} onChange={e => setSpeedLimit(Number(e.target.value))} aria-label={lang === 'fa' ? 'محدودیت سرعت دانلود' : 'Download speed limit'}><option value={0}>{lang === 'fa' ? 'بدون محدودیت' : 'Unlimited'}</option><option value={131072}>128 KB/s</option><option value={262144}>256 KB/s</option><option value={524288}>512 KB/s</option><option value={1048576}>1 MB/s</option><option value={2097152}>2 MB/s</option><option value={5242880}>5 MB/s</option><option value={10485760}>10 MB/s</option></select></section>
           <section className="settings-card"><div><strong>{lang === 'fa' ? 'دانلودهای هم‌زمان' : 'Concurrent downloads'}</strong><p>{lang === 'fa' ? 'تعداد فایل‌هایی که هم‌زمان دانلود می‌شوند' : 'How many files SwiftLoad transfers at once'}</p></div><label className="concurrency-setting"><input type="range" min="1" max="8" value={maxConcurrent} onChange={e => setMaxConcurrent(Number(e.target.value))}/><b>{maxConcurrent}</b></label></section>
           <section className="settings-card"><div><strong>{tr("Automatic updates")}</strong><p>{tr("Updates are verified before they are installed.")}</p></div><button className="quiet-button" onClick={checkForUpdates} disabled={checkingUpdate}>{checkingUpdate ? tr('Checking…') : tr('Check now')}</button></section>
           <section className="settings-card"><div><strong>{tr('Font')}</strong><p>{lang === 'fa' ? 'انتخاب قلم نمایش برنامه' : 'Choose the app typeface'}</p></div><div className="choice-pills font-choices">{fontOptions.map(option => <button key={option.id} className={fontChoice === option.id ? 'active' : ''} onClick={() => setFontChoice(option.id)}>{tr(option.label)}</button>)}</div></section>

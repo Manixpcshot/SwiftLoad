@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::{Duration, Instant}};
+use std::{collections::HashMap, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex}, time::{Duration, Instant}};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -9,6 +9,35 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
 struct Downloads(Mutex<HashMap<String, DownloadTask>>);
+
+struct SpeedLimit {
+    bytes_per_second: AtomicU64,
+    next_slot: tokio::sync::Mutex<tokio::time::Instant>,
+}
+
+impl Default for SpeedLimit {
+    fn default() -> Self {
+        let limit = download_state_path().ok()
+            .and_then(|path| std::fs::read_to_string(path.with_file_name("download-speed-limit")).ok())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        Self { bytes_per_second: AtomicU64::new(clamp_speed_limit(limit)), next_slot: tokio::sync::Mutex::new(tokio::time::Instant::now()) }
+    }
+}
+
+impl SpeedLimit {
+    async fn slot_for(&self, bytes: u64) -> Option<tokio::time::Instant> {
+        let rate = self.bytes_per_second.load(Ordering::Relaxed);
+        if rate == 0 { return None; }
+        let mut next = self.next_slot.lock().await;
+        let now = tokio::time::Instant::now();
+        let begin = (*next).max(now);
+        let duration = Duration::from_secs_f64(bytes as f64 / rate as f64);
+        let finish = begin + duration;
+        *next = finish;
+        Some(finish)
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct SavedDownload { id: String, url: String, filename: String, path: PathBuf }
@@ -90,6 +119,23 @@ fn restore_downloads(state: State<'_, Downloads>) -> Result<Vec<RestoredDownload
         restored.push(RestoredDownload { id: item.id, url: item.url, filename: item.filename, received, path: saved_path });
     }
     Ok(restored)
+}
+
+fn clamp_speed_limit(limit_bytes_per_sec: u64) -> u64 { limit_bytes_per_sec.min(10 * 1024 * 1024) }
+
+#[tauri::command]
+fn get_speed_limit(settings: State<'_, SpeedLimit>) -> u64 {
+    settings.bytes_per_second.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_speed_limit(settings: State<'_, SpeedLimit>, limit_bytes_per_sec: u64) -> Result<(), String> {
+    let limit = clamp_speed_limit(limit_bytes_per_sec);
+    let path = download_state_path()?.with_file_name("download-speed-limit");
+    std::fs::write(path, limit.to_string()).map_err(|error| error.to_string())?;
+    settings.bytes_per_second.store(limit, Ordering::Relaxed);
+    if let Ok(mut next) = settings.next_slot.try_lock() { *next = tokio::time::Instant::now(); }
+    Ok(())
 }
 
 fn configured_download_dir() -> Result<PathBuf, String> {
@@ -278,6 +324,17 @@ async fn perform_download(app: &AppHandle, id: &str, filename: &str, url: &str, 
             Some(Ok(bytes)) => {
                 if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut file, &bytes).await { drop(file); let _ = tokio::fs::remove_file(path).await; return Err(e.to_string()); }
                 received += bytes.len() as u64;
+                if let Some(slot) = app.state::<SpeedLimit>().slot_for(bytes.len() as u64).await {
+                    tokio::select! {
+                        _ = tokio::time::sleep_until(slot) => {},
+                        _ = cancel.cancelled() => {
+                            drop(file);
+                            if is_paused(app, id) { return Ok(DownloadOutcome::Paused); }
+                            let _ = tokio::fs::remove_file(path).await;
+                            return Err("Download cancelled".into());
+                        }
+                    }
+                }
                 // Throttle UI IPC events so rendering never sits on the transfer hot path.
                 // Bytes are still written immediately; this only limits progress notifications.
                 if last_progress_emit.elapsed() >= Duration::from_millis(160) {
@@ -400,6 +457,7 @@ async fn handle_extension_request(mut stream: TcpStream, app: AppHandle, token: 
 pub fn run() {
     tauri::Builder::default()
         .manage(Downloads::default())
+        .manage(SpeedLimit::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -411,7 +469,7 @@ pub fn run() {
             tauri::async_runtime::spawn(extension_bridge(handle, token));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, restore_downloads, get_download_folder, set_download_folder, extension_token])
+        .invoke_handler(tauri::generate_handler![start_download, pause_download, resume_download, cancel_download, restore_downloads, get_download_folder, set_download_folder, get_speed_limit, set_speed_limit, extension_token])
         .run(tauri::generate_context!())
         .expect("error while running SwiftLoad");
 }
@@ -419,6 +477,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_limit_accepts_unlimited_and_caps_at_ten_megabytes_per_second() {
+        assert_eq!(clamp_speed_limit(0), 0);
+        assert_eq!(clamp_speed_limit(512 * 1024), 512 * 1024);
+        assert_eq!(clamp_speed_limit(u64::MAX), 10 * 1024 * 1024);
+    }
 
     #[test]
     fn filename_is_sanitized_and_falls_back_when_empty() {
