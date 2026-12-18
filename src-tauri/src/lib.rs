@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
+use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::{Duration, Instant}};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -263,6 +263,7 @@ async fn perform_download(app: &AppHandle, id: &str, filename: &str, url: &str, 
     if let Some(sender) = started.take() { let _ = sender.send(Ok(())); }
     let mut received = offset;
     emit(app, Progress { id: id.into(), filename: filename.into(), received, total, status: "downloading", error: None });
+    let mut last_progress_emit = Instant::now();
     loop {
         let next = tokio::select! {
             _ = cancel.cancelled() => {
@@ -277,7 +278,12 @@ async fn perform_download(app: &AppHandle, id: &str, filename: &str, url: &str, 
             Some(Ok(bytes)) => {
                 if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut file, &bytes).await { drop(file); let _ = tokio::fs::remove_file(path).await; return Err(e.to_string()); }
                 received += bytes.len() as u64;
-                emit(app, Progress { id: id.into(), filename: filename.into(), received, total, status: "downloading", error: None });
+                // Throttle UI IPC events so rendering never sits on the transfer hot path.
+                // Bytes are still written immediately; this only limits progress notifications.
+                if last_progress_emit.elapsed() >= Duration::from_millis(160) {
+                    emit(app, Progress { id: id.into(), filename: filename.into(), received, total, status: "downloading", error: None });
+                    last_progress_emit = Instant::now();
+                }
             }
             Some(Err(e)) => { drop(file); let _ = tokio::fs::remove_file(path).await; return Err(e.to_string()); }
             None => break,

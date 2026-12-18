@@ -262,6 +262,7 @@ export default function App() {
   const active = items.filter(item => item.status === 'downloading').length;
   const queued = items.filter(item => item.status === 'queued' || item.status === 'paused').length;
   const completed = items.filter(item => item.status === 'complete').length;
+  const selectedItem = items.find(item => item.id === selectedDownload);
   const navItems: { key: Page; label: string; icon: string }[] = [
     { key: 'downloads', label: tr('Downloads'), icon: '↓' },
     { key: 'queue', label: tr('Queue'), icon: '≡' },
@@ -270,6 +271,14 @@ export default function App() {
   ];
 
   return <main style={{ '--custom-accent': accent } as React.CSSProperties} className={`app-frame theme-${theme} font-${fontChoice} ${navTop ? 'nav-top' : ''} ${["dark", "midnight", "plum", "ember"].includes(theme) ? "dark-mode" : ""} ${lang === "fa" ? "rtl" : ""}`} dir={lang === "fa" ? "rtl" : "ltr"}>
+    <header className="titlebar" data-tauri-drag-region>
+        <span className="titlebar-title" data-tauri-drag-region>SwiftLoad <span>/</span> {navItems.find(item => item.key === page)?.label}</span>
+        <div className="window-controls">
+          <button aria-label="Minimize" title="Minimize" onClick={() => void windowAction('minimize')}>−</button>
+          <button aria-label={maximized ? 'Restore' : 'Maximize'} title={maximized ? 'Restore' : 'Maximize'} onClick={() => void windowAction('toggleMaximize')}>{maximized ? '❐' : '□'}</button>
+          <button className="close-control" aria-label="Close" title="Close" onClick={() => void windowAction('close')}>×</button>
+        </div>
+      </header>
     <aside className="sidebar">
       <div className="brand"><img className="brand-logo" src="/swiftload-icon-transparent.png" alt="" /><span className="brand-name">SwiftLoad</span></div>
       <div className="nav-label">{tr("LIBRARY")}</div>
@@ -280,18 +289,17 @@ export default function App() {
     </aside>
 
     <section className="main-column">
-      <header className="titlebar" data-tauri-drag-region>
-        <span className="titlebar-title" data-tauri-drag-region>SwiftLoad <span>/</span> {navItems.find(item => item.key === page)?.label}</span>
-        <div className="window-controls">
-          <button aria-label="Minimize" title="Minimize" onClick={() => void windowAction('minimize')}>−</button>
-          <button aria-label={maximized ? 'Restore' : 'Maximize'} title={maximized ? 'Restore' : 'Maximize'} onClick={() => void windowAction('toggleMaximize')}>{maximized ? '❐' : '□'}</button>
-          <button className="close-control" aria-label="Close" title="Close" onClick={() => void windowAction('close')}>×</button>
-        </div>
-      </header>
-
       <div className="page-content">
         {page === 'downloads' && <>
           <div className="page-heading"><div><p className="eyebrow">{tr("YOUR FILES, IN ONE PLACE")}</p><h1>{tr("Downloads")}</h1><p className="subheading">{tr("A quiet home for everything you bring in.")}</p></div><button className="quiet-button" onClick={checkForUpdates} disabled={checkingUpdate}>{checkingUpdate ? tr('Checking…') : tr('Check for updates')}</button></div>
+          <div className="idm-toolbar" role="toolbar" aria-label={lang === 'fa' ? 'ابزارهای دانلود' : 'Download tools'}>
+            <button className="idm-tool primary" onClick={() => document.getElementById('download-url')?.focus()}><span>＋</span>{lang === 'fa' ? 'دانلود جدید' : 'Add URL'}</button>
+            <button className="idm-tool" disabled={!selectedItem || !['paused','queued'].includes(selectedItem.status)} onClick={() => selectedItem && resume(selectedItem.id)}><span>▶</span>{lang === 'fa' ? 'ادامه' : 'Resume'}</button>
+            <button className="idm-tool" disabled={!selectedItem || selectedItem.status !== 'downloading'} onClick={() => selectedItem && void pause(selectedItem.id)}><span>Ⅱ</span>{lang === 'fa' ? 'توقف' : 'Stop'}</button>
+            <button className="idm-tool danger" disabled={!selectedItem || ['cancelled','complete'].includes(selectedItem.status)} onClick={() => selectedItem && void remove(selectedItem.id)}><span>×</span>{lang === 'fa' ? 'حذف' : 'Delete'}</button>
+            <i className="idm-divider" />
+            <button className="idm-tool" onClick={() => setPage('settings')}><span>⚙</span>{lang === 'fa' ? 'تنظیمات' : 'Options'}</button>
+          </div>
           <form className="add-form" onSubmit={addDownload}><label htmlFor="download-url">{tr("New download")}</label><div className="input-row"><span className="link-icon">↗</span><input id="download-url" value={url} onChange={e => setUrl(e.target.value)} placeholder={tr("Paste a direct download link")} type="url" required /><button type="submit">{tr("Add to queue")} <span>＋</span></button></div><div className="hint">{tr("Direct HTTP and HTTPS links · Files save to your Downloads folder")}</div></form>
           <div className="summary-row"><div><strong>{active}</strong><span>{tr("Active")}</span></div><div><strong>{queued}</strong><span>{tr("In queue")}</span></div><div><strong>{completed}</strong><span>{tr("Completed")}</span></div></div>
           <section className="downloads"><div className="section-head"><h2>{tr("Recent downloads")}</h2><div className="section-actions">{active > 0 && <button className="toolbar-button" onClick={() => void pauseAll()}>{tr('Pause all')}</button>}{items.some(item => item.status === 'paused') && <button className="toolbar-button" onClick={resumeAll}>{tr('Resume all')}</button>}{completed > 0 && <button className="toolbar-button" onClick={clearCompleted}>{tr('Clear completed')}</button>}<span>{items.length} {items.length === 1 ? tr('file') : tr('files')}</span></div></div>
