@@ -38,11 +38,11 @@ export default function App() {
   const [message, setMessage] = useState('Ready when you are.');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [maximized, setMaximized] = useState(false);
-  const [theme, setTheme] = useState<Theme>(() => { const saved = localStorage.getItem('swiftload-theme'); return themeOptions.some(option => option.id === saved) ? saved as Theme : 'dark'; });
+  const [theme, setTheme] = useState<Theme>(() => { const saved = localStorage.getItem('swiftload-theme'); return themeOptions.some(option => option.id === saved) ? saved as Theme : 'light'; });
   const [fontChoice, setFontChoice] = useState<FontChoice>(() => { const saved = localStorage.getItem('swiftload-font'); return fontOptions.some(option => option.id === saved) ? saved as FontChoice : 'system'; });
   const [lang, setLang] = useState<'en' | 'fa'>(() => localStorage.getItem('swiftload-language') === 'fa' ? 'fa' : 'en');
   const [selectedDownload, setSelectedDownload] = useState<string | null>(null);
-  const [accent, setAccent] = useState(() => localStorage.getItem('swiftload-accent') || '#6d9e7a');
+  const [accent, setAccent] = useState(() => localStorage.getItem('swiftload-accent') || '#5478ed');
   const [compactRows, setCompactRows] = useState(() => localStorage.getItem('swiftload-compact') === 'true');
   const [showCompleted, setShowCompleted] = useState(() => localStorage.getItem('swiftload-show-completed') !== 'false');
   const [maxConcurrent, setMaxConcurrent] = useState(() => Math.max(1, Math.min(8, Number(localStorage.getItem('swiftload-max-concurrent')) || 3)));
@@ -52,6 +52,7 @@ export default function App() {
   const [extensionCopied, setExtensionCopied] = useState(false);
   const tr = (text: string) => lang === 'fa' ? (fa[text] || text) : text;
   const samples = useRef(new Map<string, { received: number; at: number; speed: number; smoothedAt: number }>());
+  const startingDownloads = useRef(new Set<string>());
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -137,10 +138,12 @@ export default function App() {
 
   // Keep the configured number of transfers active while preserving queue order.
   useEffect(() => {
-    const slots = Math.max(0, maxConcurrent - items.filter(item => item.status === 'downloading').length);
-    const starting = items.filter(item => item.status === 'queued').slice(0, slots);
+    const activeCount = items.filter(item => item.status === 'downloading').length;
+    const slots = Math.max(0, maxConcurrent - activeCount - startingDownloads.current.size);
+    const starting = items.filter(item => item.status === 'queued' && !startingDownloads.current.has(item.id)).slice(0, slots);
     if (!starting.length) return;
     const ids = new Set(starting.map(item => item.id));
+    starting.forEach(item => startingDownloads.current.add(item.id));
     setItems(current => current.map(item => ids.has(item.id) ? { ...item, status: 'downloading', resumePending: false } : item));
     starting.forEach(item => {
       samples.current.set(item.id, { received: item.received, at: Date.now(), speed: 0, smoothedAt: Date.now() });
@@ -149,7 +152,8 @@ export default function App() {
         const current = itemsRef.current.find(entry => entry.id === item.id);
         if (current?.status === 'cancelled') { await invoke('cancel_download', { id: item.id }).catch(() => undefined); return; }
         if (path) setItems(currentItems => currentItems.map(entry => entry.id === item.id ? { ...entry, path } : entry));
-      }).catch(error => setItems(currentItems => currentItems.map(entry => entry.id === item.id && entry.status !== 'cancelled' ? { ...entry, status: 'error', error: String(error), speed: 0 } : entry)));
+      }).catch(error => setItems(currentItems => currentItems.map(entry => entry.id === item.id && entry.status !== 'cancelled' ? { ...entry, status: 'error', error: String(error), speed: 0 } : entry)))
+        .finally(() => startingDownloads.current.delete(item.id));
     });
   }, [items, maxConcurrent]);
 
@@ -246,7 +250,7 @@ export default function App() {
     if (!item) return;
     setItems(current => current.map(entry => entry.id === id ? { ...entry, status: 'cancelled', speed: 0 } : entry));
     samples.current.delete(id);
-    if (item.status === 'downloading' || item.status === 'paused') {
+    if (item.status === 'downloading' || item.status === 'paused' || item.resumePending) {
       try { await invoke('cancel_download', { id }); }
       catch (error) {
         // A just-started transfer may not have registered its native task yet; its start handler
