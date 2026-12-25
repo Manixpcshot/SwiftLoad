@@ -112,7 +112,8 @@ fn restore_downloads(state: State<'_, Downloads>) -> Result<Vec<RestoredDownload
     let mut tasks = state.0.lock().map_err(|_| "Download manager unavailable")?;
     let mut restored = Vec::new();
     for item in entries {
-        if !item.path.exists() && std::fs::metadata(&item.path).is_err() { continue; }
+        // Keep queue entries even when their partial file was removed; resume_download
+        // will safely restart them from byte zero instead of leaving stale UI history.
         let received = std::fs::metadata(&item.path).map(|metadata| metadata.len()).unwrap_or(0);
         let saved_path = item.path.to_string_lossy().to_string();
         tasks.insert(item.id.clone(), DownloadTask { token: CancellationToken::new(), url: item.url.clone(), filename: item.filename.clone(), path: item.path, paused: true });

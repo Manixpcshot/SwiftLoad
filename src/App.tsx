@@ -28,7 +28,7 @@ export default function App() {
   const [items, setItems] = useState<Download[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('swiftload-download-history') || '[]') as Download[];
-      return Array.isArray(saved) ? saved.map(item => ({ ...item, speed: 0 })) : [];
+      return Array.isArray(saved) ? saved.map(item => ({ ...item, status: item.status === 'downloading' ? 'paused' as const : item.status, speed: 0 })) : [];
     } catch { return []; }
   });
   const itemsRef = useRef(items);
@@ -104,13 +104,14 @@ export default function App() {
   }, [items]);
 
   useEffect(() => {
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenExtension: (() => void) | undefined;
     if (isTauri()) listen<ExtensionDownload>('extension-download', event => {
       const download = event.payload;
       setItems(current => current.some(item => item.id === download.id) ? current : [...current, { ...download, received: 0, total: null, speed: 0, status: 'downloading', addedAt: Date.now() }]);
       setMessage(lang === 'fa' ? 'دانلود جدید از Chrome دریافت شد.' : 'New download received from Chrome.');
-    }).then(fn => { unlistenExtension = fn; });
+    }).then(fn => { if (disposed) fn(); else unlistenExtension = fn; }).catch(error => { if (!disposed) setMessage(`Could not listen for Chrome downloads: ${String(error)}`); });
     if (isTauri()) listen<Progress>('download-progress', event => {
       const p = event.payload;
       const now = Date.now();
@@ -130,10 +131,10 @@ export default function App() {
       }
       samples.current.set(p.id, { received: sampleReceived, at: sampleAt, speed, smoothedAt });
       setItems(current => current.map(item => item.id === p.id ? { ...item, ...p, total: p.total ?? item.total, speed: p.status === 'downloading' ? speed : 0 } : item));
-    }).then(fn => { unlisten = fn; });
+    }).then(fn => { if (disposed) fn(); else unlisten = fn; }).catch(error => { if (!disposed) setMessage(`Could not listen for download progress: ${String(error)}`); });
     const windowApi = getWindowApi();
-    if (windowApi) windowApi.isMaximized().then(setMaximized).catch(() => undefined);
-    return () => { unlisten?.(); unlistenExtension?.(); };
+    if (windowApi) windowApi.isMaximized().then(value => { if (!disposed) setMaximized(value); }).catch(() => undefined);
+    return () => { disposed = true; unlisten?.(); unlistenExtension?.(); };
   }, []);
 
   // Keep the configured number of transfers active while preserving queue order.
